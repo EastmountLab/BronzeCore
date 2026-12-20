@@ -1,0 +1,12 @@
+CompileFlags:
+  CompilationDatabase: build
+  Add: [-std=c99, -I../include, -I../src, -I../build, -Wall, -Wextra]
+  Compiler: clang
+
+# grammar.define.h is a macro fragment included by generate.c, not a standalone
+# translation unit; suppressing diagnostics avoids bogus implicit-int errors.
+---
+If:
+  PathMatch: src/codegen/grammar\.define\.h
+Diagnostics:
+  Suppress: ['*']

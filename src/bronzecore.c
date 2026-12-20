@@ -1,0 +1,1156 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+/* Vietnamese composer. All state is caller-owned; no heap allocation.
+   c[] stores ASCII consonants/literals, or a vowel/đ ID + bit 7 for uppercase.
+ */
+#include "bronzecore.h"
+#include "grammar.h"
+
+#if defined(__GNUC__) || defined(__clang__)
+#define NO_INLINE __attribute__((noinline))
+#else
+#define NO_INLINE
+#endif
+
+static unsigned vid(unsigned c) {
+  unsigned id = c & 127;
+  return id - 1 < 12 ? id : 0;
+}
+static unsigned letter(unsigned c) {
+  unsigned k = (c | 32) - 'a';
+  static const uint8_t vowels[26] = {[0] = BRONZECORE_A,  [4] = BRONZECORE_E,
+                                     [8] = BRONZECORE_I,  [14] = BRONZECORE_O,
+                                     [20] = BRONZECORE_U, [24] = BRONZECORE_Y};
+  unsigned v = k < 26 ? vowels[k] : 0;
+  return v ? v | ((c & 32) ? 0 : 128) : c;
+}
+int bronzecore_config_valid(BronzeCoreConfig cfg) {
+  /* Reserved bits and 11 in any of the five two-bit fields. */
+  return !(cfg & 0xc000) && !(cfg & (cfg >> 1) & 0x0951);
+}
+
+/* The regular groups of five tones consist of upper/lower codepoint pairs. */
+static const uint16_t plain[] = {0,   'A',  0x102, 0xc2, 'E',   0xca, 'I',
+                                 'O', 0xd4, 0x1a0, 'U',  0x1af, 'Y',  0x110};
+static const uint16_t acute[] = {0,      0xc1,   0x1eae, 0x1ea4, 0xc9,
+                                 0x1ebe, 0xcd,   0xd3,   0x1ed0, 0x1eda,
+                                 0xda,   0x1ee8, 0xdd};
+static unsigned composed(unsigned c, unsigned tone) {
+  unsigned v = c & 127;
+  if (v > BRONZECORE_D_STROKE || !v)
+    return c;
+  unsigned lower = !(c & 128), u = plain[v];
+  if (tone && v != BRONZECORE_D_STROKE) {
+    u = acute[v];
+    if (u > 255)
+      return u + 2 * (tone - 1) + lower;
+    if (tone != 1) {
+      switch (tone) {
+        case 2:
+          u = v == BRONZECORE_Y ? 0x1ef2 : u - 1;
+          break;
+        case 3:
+          u = v == BRONZECORE_A   ? 0x1ea2
+              : v == BRONZECORE_E ? 0x1eba
+              : v == BRONZECORE_I ? 0x1ec8
+              : v == BRONZECORE_O ? 0x1ece
+              : v == BRONZECORE_U ? 0x1ee6
+                                  : 0x1ef6;
+          break;
+        case 4:
+          u = v == BRONZECORE_A   ? 0xc3
+              : v == BRONZECORE_E ? 0x1ebc
+              : v == BRONZECORE_I ? 0x128
+              : v == BRONZECORE_O ? 0xd5
+              : v == BRONZECORE_U ? 0x168
+                                  : 0x1ef8;
+          break;
+        default:
+          u = v == BRONZECORE_A   ? 0x1ea0
+              : v == BRONZECORE_E ? 0x1eb8
+              : v == BRONZECORE_I ? 0x1eca
+              : v == BRONZECORE_O ? 0x1ecc
+              : v == BRONZECORE_U ? 0x1ee4
+                                  : 0x1ef4;
+      }
+    }
+  }
+  return u + (lower << (u < 256 ? 5 : 0));
+}
+static size_t put(char* out, unsigned u) {
+  if (u < 128) {
+    out[0] = (char)u;
+    return 1;
+  }
+  if (u < 2048) {
+    out[0] = (char)(0xc0 | (u >> 6));
+    out[1] = (char)(0x80 | (u & 63));
+    return 2;
+  }
+  out[0] = (char)(0xe0 | (u >> 12));
+  out[1] = (char)(0x80 | ((u >> 6) & 63));
+  out[2] = (char)(0x80 | (u & 63));
+  return 3;
+}
+/* Low six bits of each U+03xx combining mark. All have lead byte 0xcc. */
+static const uint8_t shape[] = {0, 0, 6, 2, 0, 2, 0, 0, 2, 27, 0, 27, 0};
+static const uint8_t accent[] = {0, 1, 0, 9, 3, 35};
+static size_t encode(char* out, unsigned c, unsigned tone, int nfd) {
+  unsigned v = c & 127;
+  if (v > BRONZECORE_D_STROKE) {
+    *out = (char)c;
+    return 1;
+  }
+  if (!tone && plain[v] < 128 && v) {
+    *out = (char)(plain[v] | ((c & 128) ? 0 : 32));
+    return 1;
+  }
+  if (!nfd || !vid(v))
+    return put(out, composed(c, tone));
+  static const char base[] = " AAAEEIOOOUUY";
+  unsigned m = shape[v], n = 1;
+  out[0] = (char)(base[v] | ((c & 128) ? 0 : 32));
+  /* Dot below (220) precedes breve/circumflex (230), follows horn (216). */
+  if (tone == 5 && m != 27) {
+    out[n++] = '\xcc';
+    out[n++] = '\xa3';
+    tone = 0;
+  }
+  if (m) {
+    out[n++] = '\xcc';
+    out[n++] = (char)(128 + m);
+  }
+  if (tone) {
+    out[n++] = '\xcc';
+    out[n++] = (char)(128 + accent[tone]);
+  }
+  return n;
+}
+
+static int has_vowel(const BronzeCore* s) {
+  for (unsigned i = s->n; i; --i)
+    if (vid(s->c[i - 1]))
+      return 1;
+  return 0;
+}
+static int glide(const BronzeCore* s, BronzeCoreConfig cfg) {
+  return BRONZECORE_GET(cfg, BRONZECORE_GLIDE_SHIFT, 1) && s->n == 2 &&
+         (s->c[0] | 32) == 'q' && vid(s->c[1]) == BRONZECORE_U;
+}
+/* Literal ASCII punctuation/digits can be stored by ESCAPE or undo, but
+   they are not Vietnamese coda letters. */
+static int syllable_letter(unsigned c) {
+  c &= 127;
+  return (c && c <= BRONZECORE_D_STROKE) || (c | 32) - 'a' < 26;
+}
+/* A position outside the word denotes absence of a rendered tone. */
+enum { NONE = 255 };
+static unsigned target(const BronzeCore* s, BronzeCoreConfig cfg) {
+  if (!s->tone || s->pending_key)
+    return NONE;
+  unsigned first = NONE, second = NONE, preferred = NONE, count = 0;
+  for (unsigned i = 0; i < s->n; ++i) {
+    unsigned v = vid(s->c[i]);
+    if (!v)
+      continue;
+    if (i == 1 && s->n > 2 && vid(s->c[2]) &&
+        ((v == BRONZECORE_U && (s->c[0] | 32) == 'q') ||
+         (v == BRONZECORE_I && (s->c[0] | 32) == 'g')))
+      continue;
+    if (count == 0)
+      first = i;
+    if (count == 1)
+      second = i;
+    ++count;
+    if ((1u << v) & ((1u << BRONZECORE_A_BREVE) | (1u << BRONZECORE_A_CIRC) |
+                     (1u << BRONZECORE_E_CIRC) | (1u << BRONZECORE_O_CIRC) |
+                     (1u << BRONZECORE_O_HORN)))
+      preferred = i;
+  }
+  if (preferred != NONE)
+    return preferred;
+  if (count >= 3)
+    return second;
+  if (count == 2) {
+    unsigned a = vid(s->c[first]), b = vid(s->c[second]);
+    if ((second + 1 < s->n && syllable_letter(s->c[second + 1])) ||
+        (BRONZECORE_GET(cfg, BRONZECORE_STYLE_SHIFT, 1) == BRONZECORE_MODERN &&
+         ((a == BRONZECORE_O && (b == BRONZECORE_A || b == BRONZECORE_E)) ||
+          (a == BRONZECORE_U && b == BRONZECORE_Y))))
+      return second;
+  }
+  return first;
+}
+
+/* Pack written onset/coda, and retain at most three distinct vowel slots.
+   The grammar matches features, not a table keyed by a packed syllable. */
+static int valid_span(const BronzeCore* s,
+                      int strict,
+                      unsigned tone,
+                      unsigned n,
+                      int probe) {
+  if (!n || n > 8 || s->pending_key)
+    return 0;
+  unsigned pos = 0, on = 0, tail = 0;
+  for (; pos < n && !vid(s->c[pos]); ++pos) {
+    unsigned c = s->c[pos] & 127;
+    if (pos == 3 || (c != BRONZECORE_D_STROKE && (c | 32) - 'a' >= 26))
+      return 0;
+    on = (on << 8) | (c == BRONZECORE_D_STROKE ? c : c | 32);
+  }
+  if (pos == n)
+    return 0;
+  unsigned a = vid(s->c[pos++]), b = 0, c = 0;
+  if (pos < n && (b = vid(s->c[pos])))
+    ++pos;
+  if (b && pos < n && (c = vid(s->c[pos])))
+    ++pos;
+  if (n - pos > 2)
+    return 0;
+  for (; pos < n; ++pos) {
+    const unsigned end = (s->c[pos] & 127) | 32;
+    if (end - 'a' >= 26)
+      return 0;
+    tail = (tail << 8) | end;
+  }
+  return grammar(on, a, b, c, tail, tone, strict, probe);
+}
+static int valid(const BronzeCore* s, int strict, unsigned tone) {
+  return valid_span(s, strict, tone, s->n, 1);
+}
+int bronzecore_valid(const BronzeCore* s, BronzeCoreConfig cfg) {
+  unsigned n = s->n;
+  while (n && !syllable_letter(s->c[n - 1]))
+    --n;
+  return valid_span(
+      s, BRONZECORE_GET(cfg, BRONZECORE_SPELL_SHIFT, 3) == BRONZECORE_STRICT,
+      s->tone, n, 0);
+}
+
+int bronzecore_index(BronzeCoreKeyIndex* index, const BronzeCoreKeymap* map) {
+  if (!index || !map || map->count > 255 || (map->count && !map->rules))
+    return 0;
+  for (size_t i = 0; i < map->count; ++i) {
+    unsigned k = map->rules[i] & 255;
+    if (k > 127 || (i && (map->rules[i - 1] & 255) > k))
+      return 0;
+  }
+  index->rules = map->rules;
+  unsigned j = 0;
+  for (unsigned k = 0; k <= 128; ++k) {
+    while (j < map->count && (map->rules[j] & 255) < k)
+      ++j;
+    index->start[k] = (uint8_t)j;
+  }
+  return 1;
+}
+static int append(BronzeCore* s, BronzeCoreConfig cfg, unsigned k) {
+  if (s->n == 32)
+    return 0;
+  unsigned v = letter(k);
+  s->c[s->n++] = (uint8_t)v;
+  if (s->pending_key && vid(v) && !glide(s, cfg))
+    s->pending_key = 0;
+  return 2; /* ASCII append, no previous letter changed. */
+}
+static int transform(BronzeCore* s,
+                     BronzeCoreConfig cfg,
+                     unsigned c,
+                     const BronzeCoreRule* rules,
+                     size_t lo,
+                     size_t end) {
+  unsigned undo = BRONZECORE_GET(cfg, BRONZECORE_UNDO_SHIFT, 3);
+  int repeat =
+      undo == BRONZECORE_SAME_ACTION ||
+      (undo == BRONZECORE_SAME_KEY && s->raw_n && s->raw[s->raw_n - 1] == c);
+  for (size_t j = lo; j < end; ++j) {
+    unsigned from = (rules[j] >> 8) & 15, to = rules[j] >> 12;
+    if (!from) {
+      if (to > 5)
+        continue;
+      if (!glide(s, cfg) && has_vowel(s)) {
+        if (to && s->tone == to && s->raw_n && repeat) {
+          if (s->n == 32)
+            return 0;
+          s->tone = 0;
+          s->literal_undo = 1;
+          s->c[s->n++] = (uint8_t)letter(c);
+        } else
+          s->tone = (uint8_t)to;
+        return 1;
+      }
+      unsigned policy = BRONZECORE_GET(cfg, BRONZECORE_PENDING_SHIFT, 3);
+      if (to && !s->pending_key &&
+          (policy == BRONZECORE_PENDING_ANYWHERE ||
+           (policy == BRONZECORE_PENDING_AFTER_ONSET && s->n))) {
+        s->pending_key = (uint8_t)c;
+        s->pending_pos = s->n;
+        s->tone = (uint8_t)to;
+        return 1;
+      }
+      continue;
+    }
+    if (!to || to > 13 || from == 15)
+      continue;
+    int pair = from == 14;
+    if (pair)
+      from = BRONZECORE_O;
+    for (int i = s->n - 1; i >= 0; --i) {
+      unsigned old = s->c[i], upper = old & 128;
+      if (from == BRONZECORE_D) {
+        if ((old | 32) != 'd')
+          continue;
+        upper = (old & 32) ? 0 : 128;
+      } else if ((old & 127) != from)
+        continue;
+      unsigned prev = pair && i ? vid(s->c[i - 1]) : 0;
+      if (pair && prev != BRONZECORE_U && prev != BRONZECORE_U_HORN)
+        continue;
+      s->c[i] = (uint8_t)(upper | to);
+      /* The u of qu belongs to the onset when a vowel follows. */
+      int spread =
+          prev == BRONZECORE_U && !(i == 2 && (s->c[0] | 32) == 'q') &&
+          (BRONZECORE_GET(cfg, BRONZECORE_NORM_SHIFT, 1) || !valid(s, 1, 1));
+      if (spread)
+        s->c[i - 1] = (s->c[i - 1] & 128) | BRONZECORE_U_HORN;
+
+      /* A repeated vowel may mean a new letter. A shared mark key
+         may target different letters. Probe before accepting a
+         nontrivial candidate, using a legal stop tone so the user
+         can still type the actual tone later. Explicit single
+         shape operators remain available for custom keymaps. */
+      int shared =
+          end - lo > 1 && (to == BRONZECORE_A_BREVE ||
+                           to == BRONZECORE_O_HORN || to == BRONZECORE_U_HORN);
+      int doubled = (to == BRONZECORE_A_CIRC || to == BRONZECORE_E_CIRC ||
+                     to == BRONZECORE_O_CIRC) &&
+                    vid(letter(c)) == from;
+      if ((shared || doubled) && (i + 1 < s->n || (i && vid(s->c[i - 1]))) &&
+          !valid(s, 1, 1)) {
+        int adjacent = i && vid(s->c[i - 1]) == from;
+        /* A non-letter key dedicated to horns has no literal
+           reading. Preserve explicit VNI / VIQR requests unless
+           there is another target (uu) or a breve alternative. */
+        if (!adjacent && (c | 32) - 'a' >= 26 && to != BRONZECORE_A_BREVE) {
+          size_t k = lo;
+          while (k < end && (rules[k] >> 12) != BRONZECORE_A_BREVE)
+            ++k;
+          if (k == end)
+            return 1;
+        }
+        s->c[i] = (uint8_t)old;
+        if (spread)
+          s->c[i - 1] = (s->c[i - 1] & 128) | BRONZECORE_U;
+        /* A doubled base can take a mark on its first letter
+           (uu -> ưu). Do not jump across a different letter. */
+        if (adjacent)
+          continue;
+        break;
+      }
+      return 1;
+    }
+  }
+  if (repeat)
+    for (size_t j = lo; j < end; ++j) {
+      unsigned f = (rules[j] >> 8) & 15, t = rules[j] >> 12;
+      if (!f || f == 15 || !t || t > 13)
+        continue;
+      for (int i = s->n - 1; i >= 0; --i) {
+        unsigned old = s->c[i];
+        if ((old & 127) != t)
+          continue;
+        if (s->n == 32)
+          return 0;
+        if (f == 14) {
+          if (!i || vid(s->c[i - 1]) != BRONZECORE_U_HORN)
+            continue;
+          s->c[i - 1] = (s->c[i - 1] & 128) | BRONZECORE_U;
+          f = BRONZECORE_O;
+        }
+        s->literal_undo = 1;
+        s->c[i] = (uint8_t)(f == BRONZECORE_D ? (old & 128 ? 'D' : 'd')
+                                              : (old & 128) | f);
+        s->c[s->n++] = (uint8_t)letter(c);
+        return 1;
+      }
+    }
+  return (c | 32) - 'a' < 26 ? append(s, cfg, c) : 0;
+}
+/* Imported/escaped text can carry several unnormalized pairs at once. */
+static int normalize(BronzeCore* s) {
+  int changed = 0;
+  for (unsigned i = 2; i < s->n; ++i) {
+    unsigned a = s->c[i - 2] & 127;
+    if (a != BRONZECORE_U && a != BRONZECORE_U_HORN)
+      continue;
+    unsigned b = s->c[i - 1] & 127;
+    unsigned tail = vid(s->c[i]);
+    if (tail && tail != BRONZECORE_I && tail != BRONZECORE_U)
+      continue;
+    if (a == BRONZECORE_U_HORN && b == BRONZECORE_O) {
+      s->c[i - 1] = (s->c[i - 1] & 128) | BRONZECORE_O_HORN;
+      changed = 1;
+    }
+    if (a == BRONZECORE_U && b == BRONZECORE_O_HORN &&
+        !(i == 3 && (s->c[0] | 32) == 'q')) {
+      s->c[i - 2] = (s->c[i - 2] & 128) | BRONZECORE_U_HORN;
+      changed = 1;
+    }
+  }
+  return changed;
+}
+static int forward(BronzeCore* s,
+                   const BronzeCoreKeymap* map,
+                   const BronzeCoreKeyIndex* idx,
+                   BronzeCoreConfig cfg,
+                   unsigned c) {
+  int action = 2;
+  if (c & 128) {
+    unsigned k = c & 127;
+    if (k < 32 || k == 127 || !append(s, cfg, k))
+      return 0;
+  } else {
+    unsigned k = c - 'A' < 26 ? c + 32 : c;
+    size_t lo = 0, end = 0;
+    const BronzeCoreRule* rules = NULL;
+    if (idx) {
+      lo = idx->start[k];
+      end = idx->start[k + 1];
+      rules = idx->rules;
+    } else if (map) {
+      rules = map->rules;
+      size_t hi = map->count;
+      while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if ((rules[mid] & 255) < k)
+          lo = mid + 1;
+        else
+          hi = mid;
+      }
+      end = lo;
+      while (end < map->count && (rules[end] & 255) == k)
+        ++end;
+    }
+    if (lo == end) {
+      if (k - 'a' >= 26 || !append(s, cfg, c))
+        return 0;
+    } else {
+      action = transform(s, cfg, c, rules, lo, end);
+      if (!action)
+        return 0;
+    }
+    /* Skip normalization when every key was literal. */
+    if (s->n >= 3 && (s->n != s->raw_n + 1 || s->seed_n) &&
+        !BRONZECORE_GET(cfg, BRONZECORE_NORM_SHIFT, 1) && normalize(s))
+      action = 1;
+  }
+  s->raw[s->raw_n++] = (uint8_t)c;
+  return action;
+}
+
+static int immediate(const BronzeCore* s, BronzeCoreConfig cfg) {
+  return BRONZECORE_GET(cfg, BRONZECORE_RESTORE_SHIFT, 3) ==
+             BRONZECORE_IMMEDIATE &&
+         BRONZECORE_GET(cfg, BRONZECORE_SPELL_SHIFT, 3) && !s->seed_n &&
+         !s->literal_undo && !s->pending_key && !bronzecore_valid(s, cfg);
+}
+static int raw_display(const BronzeCore* s, BronzeCoreConfig cfg) {
+  /* A transform consumes a key without appending a letter. With equal
+     lengths and no seed, raw and visible text are already identical. */
+  return (s->raw_view && !s->seed_n) || (s->raw_n != s->n && immediate(s, cfg));
+}
+static void save_seed(BronzeCore* s) {
+  bronze_memcpy(s->seed, s->c, s->n);
+  s->seed_n = s->n;
+  s->seed_tone = s->tone;
+}
+int bronzecore_delete_output(BronzeCore* s, BronzeCoreConfig cfg) {
+  (void)cfg;
+  if (s->pending_key && s->pending_pos == s->n) {
+    s->pending_key = 0;
+    s->tone = 0;
+  } else if (s->n) {
+    --s->n;
+    if (s->tone && !has_vowel(s))
+      s->tone = 0;
+  } else
+    return 0;
+  if (s->pending_key) {
+    unsigned pos = s->pending_pos > s->n ? s->n : s->pending_pos;
+    bronze_memmove(s->c + pos + 1, s->c + pos, s->n - pos);
+    s->c[pos] = (uint8_t)letter(s->pending_key);
+    ++s->n;
+    s->pending_key = 0;
+    s->tone = 0;
+  }
+  save_seed(s);
+  s->raw_n = 0;
+  s->literal_undo = 0;
+  return 1;
+}
+static NO_INLINE int backspace(BronzeCore* s,
+                               const BronzeCoreKeymap* map,
+                               const BronzeCoreKeyIndex* idx,
+                               BronzeCoreConfig cfg) {
+  if (BRONZECORE_GET(cfg, BRONZECORE_BACKSPACE_SHIFT, 1) && !s->raw_view &&
+      !immediate(s, cfg))
+    return bronzecore_delete_output(s, cfg);
+  if (!s->raw_n) {
+    if (s->n) {
+      --s->n;
+      s->seed_n = s->n;
+      if (s->tone && !has_vowel(s))
+        s->tone = 0;
+      s->seed_tone = s->tone;
+    }
+    return 1;
+  }
+  if (!s->seed_n && s->raw_n == s->n) {
+    --s->n;
+    --s->raw_n;
+    s->pending_pos = 0;
+    return 1;
+  }
+  unsigned n = s->raw_n - 1;
+  /* Replay into a temporary state. Raw key storage is never shifted.
+     Even a different keymap that rejects a replay leaves the caller intact. */
+  BronzeCore tmp = *s;
+  tmp.n = tmp.seed_n;
+  tmp.tone = tmp.seed_tone;
+  bronze_memcpy(tmp.c, tmp.seed, tmp.n);
+  tmp.raw_n = tmp.literal_undo = tmp.pending_key = tmp.pending_pos = 0;
+  for (unsigned i = 0; i < n; ++i)
+    if (!forward(&tmp, map, idx, cfg, s->raw[i]))
+      return 0;
+  *s = tmp;
+  return 1;
+}
+static int apply(BronzeCore* s,
+                 const BronzeCoreKeymap* map,
+                 const BronzeCoreKeyIndex* idx,
+                 BronzeCoreConfig cfg,
+                 unsigned key) {
+  if (!bronzecore_config_valid(cfg))
+    return 0;
+  if (key == 8)
+    return backspace(s, map, idx, cfg);
+  if (key > 255 || s->raw_view || s->raw_n >= sizeof s->raw)
+    return 0;
+  return forward(s, map, idx, cfg, key);
+}
+int bronzecore_key(BronzeCore* s,
+                   const BronzeCoreKeymap* map,
+                   BronzeCoreConfig cfg,
+                   unsigned key) {
+  return !!apply(s, map, NULL, cfg, key);
+}
+int bronzecore_key_indexed(BronzeCore* s,
+                           const BronzeCoreKeyIndex* idx,
+                           BronzeCoreConfig cfg,
+                           unsigned key) {
+  return !!apply(s, NULL, idx, cfg, key);
+}
+
+size_t bronzecore_raw(const BronzeCore* s, char* out) {
+  for (unsigned i = 0; i < s->raw_n; ++i)
+    out[i] = (char)(s->raw[i] & 127);
+  out[s->raw_n] = 0;
+  return s->raw_n;
+}
+static size_t render(const BronzeCore* s,
+                     BronzeCoreConfig cfg,
+                     char* out,
+                     int nfd) {
+  unsigned pos = target(s, cfg);
+  size_t len = 0;
+  for (unsigned i = 0; i < s->n; ++i) {
+    if (s->pending_key && i == s->pending_pos)
+      out[len++] = (char)s->pending_key;
+    len += encode(out + len, s->c[i], i == pos ? s->tone : 0, nfd);
+  }
+  if (s->pending_key && s->pending_pos == s->n)
+    out[len++] = (char)s->pending_key;
+  out[len] = 0;
+  return len;
+}
+size_t bronzecore_render(const BronzeCore* s,
+                         BronzeCoreConfig cfg,
+                         char* out,
+                         int nfd) {
+  return raw_display(s, cfg) ? bronzecore_raw(s, out)
+                             : render(s, cfg, out, nfd);
+}
+size_t bronzecore_commit(const BronzeCore* s,
+                         BronzeCoreConfig cfg,
+                         char* out,
+                         int nfd) {
+  if (!s->seed_n && s->raw_n == s->n)
+    return bronzecore_raw(s, out);
+  if (s->raw_view)
+    return bronzecore_render(s, cfg, out, nfd);
+  if (!s->literal_undo && !s->seed_n &&
+      BRONZECORE_GET(cfg, BRONZECORE_RESTORE_SHIFT, 3) &&
+      BRONZECORE_GET(cfg, BRONZECORE_SPELL_SHIFT, 3) &&
+      !bronzecore_valid(s, cfg))
+    return bronzecore_raw(s, out);
+  return render(s, cfg, out, nfd);
+}
+
+/* Compare visible letters before expansion. A pending ASCII trigger counts
+   as one letter. Raw view may have up to 64 letters, including literals. */
+static void project(uint8_t* out,
+                    const BronzeCore* s,
+                    int raw,
+                    unsigned count) {
+  if (raw) {
+    for (unsigned i = 0; i < count; ++i)
+      out[i] = (uint8_t)letter(s->raw[i] & 127);
+  } else {
+    unsigned p = s->pending_pos;
+    bronze_memcpy(out, s->c, p);
+    out[p] = (uint8_t)letter(s->pending_key);
+    bronze_memcpy(out + p + 1, s->c + p, s->n - p);
+  }
+}
+static unsigned units(unsigned c, unsigned tone, unsigned unit, int nfd) {
+  if (nfd && vid(c))
+    return 1 + ((tone != 0) + (shape[c & 127] != 0)) *
+                   (1 + (unit == BRONZECORE_BYTE));
+  if (unit != BRONZECORE_BYTE)
+    return 1;
+  unsigned u = composed(c, tone);
+  return 1 + (u >= 128) + (u >= 2048);
+}
+static BronzeCoreEdit edit(BronzeCore* s,
+                           const BronzeCoreKeymap* map,
+                           const BronzeCoreKeyIndex* idx,
+                           BronzeCoreConfig cfg,
+                           unsigned key,
+                           char* out,
+                           int nfd) {
+  uint8_t old[64], extra[64];
+  int raw = raw_display(s, cfg), pending = s->pending_key;
+  unsigned a = raw ? s->raw_n : s->n + !!s->pending_key;
+  unsigned ot = raw ? 0 : s->tone, op = ot ? target(s, cfg) : NONE;
+  if (!raw) {
+    if (pending)
+      project(old, s, 0, a);
+    else
+      bronze_memcpy(old, s->c, sizeof s->c);
+  }
+  int action = apply(s, map, idx, cfg, key);
+  if (!action) {
+    *out = 0;
+    return (BronzeCoreEdit){0, 0, 1};
+  }
+  /* The common append needs neither a prefix scan nor UTF-8 encoding.
+     A pending literal may outlive its tone. Immediate view may switch. */
+  if (action == 2 && !ot && !pending && !raw &&
+      (BRONZECORE_GET(cfg, BRONZECORE_RESTORE_SHIFT, 3) !=
+           BRONZECORE_IMMEDIATE ||
+       s->raw_n == s->n || s->seed_n)) {
+    out[0] = (char)(key & 127);
+    out[1] = 0;
+    return (BronzeCoreEdit){0, 1, 0};
+  }
+  const uint8_t* next = s->c;
+  int nr = raw_display(s, cfg);
+  /* If invalid spelling or manual restoration exposes raw text both
+     before and after, raw keys only ever gain or lose a trailing byte. */
+  if (raw && nr) {
+    unsigned add = s->raw_n > a;
+    if (add)
+      out[0] = (char)(s->raw[a] & 127);
+    out[add] = 0;
+    return (BronzeCoreEdit){a > s->raw_n ? a - s->raw_n : 0, add, 0};
+  }
+  /* Old raw bytes survive append, replay and deletion. Only a transition
+     from raw to composed requires materializing this prefix. */
+  if (raw)
+    project(old, s, 1, a);
+  unsigned b = nr ? s->raw_n : s->n + !!s->pending_key;
+  unsigned nt = nr ? 0 : s->tone, np = nt ? target(s, cfg) : NONE;
+  if (nr || s->pending_key) {
+    project(extra, s, nr, b);
+    next = extra;
+  }
+  unsigned unit = BRONZECORE_GET(cfg, BRONZECORE_DELTA_SHIFT, 3);
+  unsigned limit = a < b ? a : b;
+  if (op != np || ot != nt) {
+    if (op < limit)
+      limit = op;
+    if (np < limit)
+      limit = np;
+  }
+  unsigned p = 0;
+  while (p < limit && old[p] == next[p])
+    ++p;
+  size_t del = a - p, n = 0;
+  if (unit == BRONZECORE_BYTE || (nfd && unit == BRONZECORE_SCALAR)) {
+    del = 0;
+    for (unsigned i = p; i < a; ++i)
+      del += units(old[i], i == op ? ot : 0, unit, nfd);
+  }
+  /* A scalar/byte delta can retain the common base and first mark.
+     Only the first changed Vietnamese grapheme can share those scalars. */
+  if (nfd && unit != BRONZECORE_DELTA_GRAPHEME && p < a && p < b) {
+    char x[5], y[5];
+    size_t l = encode(x, old[p], p == op ? ot : 0, 1),
+           r = encode(y, next[p], p == np ? nt : 0, 1);
+    size_t j = 0;
+    while (j < l && j < r && x[j] == y[j])
+      ++j;
+    if (j && j < l && ((unsigned char)x[j] & 192) == 128)
+      --j;
+    del -= unit == BRONZECORE_BYTE ? j : (j + 1) / 2;
+    n = r - j;
+    bronze_memcpy(out, y + j, n);
+    ++p;
+  }
+  for (unsigned i = p; i < b; ++i)
+    n += encode(out + n, next[i], i == np ? nt : 0, nfd);
+  out[n] = 0;
+  return (BronzeCoreEdit){del, n, 0};
+}
+BronzeCoreEdit bronzecore_edit(BronzeCore* s,
+                               const BronzeCoreKeymap* map,
+                               BronzeCoreConfig cfg,
+                               unsigned k,
+                               char* out,
+                               int nfd) {
+  return edit(s, map, NULL, cfg, k, out, nfd);
+}
+BronzeCoreEdit bronzecore_edit_indexed(BronzeCore* s,
+                                       const BronzeCoreKeyIndex* idx,
+                                       BronzeCoreConfig cfg,
+                                       unsigned k,
+                                       char* out,
+                                       int nfd) {
+  return edit(s, NULL, idx, cfg, k, out, nfd);
+}
+
+/* Inverse of composed(). U+1EA0..U+1EF9 consists entirely of pairs.
+   The six shape groups are regular. Latin-1 and a few pairs are sparse. */
+static int decode(unsigned u, unsigned* cell, unsigned* tone) {
+  unsigned upper = 0, v = 0, t = 0;
+  if (u >= 0x1ea0 && u <= 0x1ef9) {
+    upper = (~u & 1) << 7;
+    unsigned p = (u - 0x1ea0) >> 1;
+    if (p < 2) {
+      v = BRONZECORE_A;
+      t = p ? 3 : 5;
+    } else if (p < 7) {
+      v = BRONZECORE_A_CIRC;
+      t = p - 1;
+    } else if (p < 12) {
+      v = BRONZECORE_A_BREVE;
+      t = p - 6;
+    } else if (p < 15) {
+      v = BRONZECORE_E;
+      t = p == 12 ? 5 : p - 10;
+    } else if (p < 20) {
+      v = BRONZECORE_E_CIRC;
+      t = p - 14;
+    } else if (p < 22) {
+      v = BRONZECORE_I;
+      t = p == 20 ? 3 : 5;
+    } else if (p < 24) {
+      v = BRONZECORE_O;
+      t = p == 22 ? 5 : 3;
+    } else if (p < 29) {
+      v = BRONZECORE_O_CIRC;
+      t = p - 23;
+    } else if (p < 34) {
+      v = BRONZECORE_O_HORN;
+      t = p - 28;
+    } else if (p < 36) {
+      v = BRONZECORE_U;
+      t = p == 34 ? 5 : 3;
+    } else if (p < 41) {
+      v = BRONZECORE_U_HORN;
+      t = p - 35;
+    } else {
+      v = BRONZECORE_Y;
+      t = p == 41 ? 2 : p == 42 ? 5 : p - 40;
+    }
+  } else if (u >= 0xc0 && u <= 0xff) {
+    upper = (~u & 32) << 2;
+    switch (u & 31) {
+      case 0:
+        v = BRONZECORE_A;
+        t = 2;
+        break;
+      case 1:
+        v = BRONZECORE_A;
+        t = 1;
+        break;
+      case 2:
+        v = BRONZECORE_A_CIRC;
+        break;
+      case 3:
+        v = BRONZECORE_A;
+        t = 4;
+        break;
+      case 8:
+        v = BRONZECORE_E;
+        t = 2;
+        break;
+      case 9:
+        v = BRONZECORE_E;
+        t = 1;
+        break;
+      case 10:
+        v = BRONZECORE_E_CIRC;
+        break;
+      case 12:
+        v = BRONZECORE_I;
+        t = 2;
+        break;
+      case 13:
+        v = BRONZECORE_I;
+        t = 1;
+        break;
+      case 18:
+        v = BRONZECORE_O;
+        t = 2;
+        break;
+      case 19:
+        v = BRONZECORE_O;
+        t = 1;
+        break;
+      case 20:
+        v = BRONZECORE_O_CIRC;
+        break;
+      case 21:
+        v = BRONZECORE_O;
+        t = 4;
+        break;
+      case 25:
+        v = BRONZECORE_U;
+        t = 2;
+        break;
+      case 26:
+        v = BRONZECORE_U;
+        t = 1;
+        break;
+      case 29:
+        v = BRONZECORE_Y;
+        t = 1;
+        break;
+      default:
+        return 0;
+    }
+  } else {
+    upper = (~u & 1) << 7;
+    switch (u) {
+      case 0x102:
+      case 0x103:
+        v = BRONZECORE_A_BREVE;
+        break;
+      case 0x110:
+      case 0x111:
+        v = BRONZECORE_D_STROKE;
+        break;
+      case 0x128:
+      case 0x129:
+        v = BRONZECORE_I;
+        t = 4;
+        break;
+      case 0x168:
+      case 0x169:
+        v = BRONZECORE_U;
+        t = 4;
+        break;
+      case 0x1a0:
+      case 0x1a1:
+        v = BRONZECORE_O_HORN;
+        break;
+      case 0x1af:
+      case 0x1b0:
+        v = BRONZECORE_U_HORN;
+        upper ^= 128;
+        break;
+      default:
+        return 0;
+    }
+  }
+  *cell = v | upper;
+  *tone = t;
+  return 1;
+}
+static int combine(BronzeCore* x, unsigned u) {
+  if (!x->n)
+    return 0;
+  uint8_t* last = &x->c[x->n - 1];
+  unsigned v = vid(*last), next = 0;
+  if (!v)
+    return 0;
+  unsigned mark = u == 0x301   ? 1
+                  : u == 0x300 ? 2
+                  : u == 0x309 ? 3
+                  : u == 0x303 ? 4
+                  : u == 0x323 ? 5
+                               : 0;
+  if (mark) {
+    if (x->tone)
+      return 0;
+    x->tone = (uint8_t)mark;
+    return 1;
+  }
+  if (u == 0x302)
+    next = v == BRONZECORE_A   ? BRONZECORE_A_CIRC
+           : v == BRONZECORE_E ? BRONZECORE_E_CIRC
+           : v == BRONZECORE_O ? BRONZECORE_O_CIRC
+                               : 0;
+  if (u == 0x306 && v == BRONZECORE_A)
+    next = BRONZECORE_A_BREVE;
+  if (u == 0x31b)
+    next = v == BRONZECORE_O   ? BRONZECORE_O_HORN
+           : v == BRONZECORE_U ? BRONZECORE_U_HORN
+                               : 0;
+  if (!next)
+    return 0;
+  *last = (uint8_t)((*last & 128) | next);
+  return 1;
+}
+/* Transactional import. Only the supported Vietnamese repertoire is valid. */
+int bronzecore_import(BronzeCore* s, BronzeCoreConfig cfg, const char* text) {
+  if (!bronzecore_config_valid(cfg))
+    return 0;
+  BronzeCore x = {0};
+  const unsigned char* p = (const unsigned char*)text;
+  while (*p) {
+    unsigned u = *p++, cell, tone;
+    if (u < 128) {
+      if ((u | 32) - 'a' >= 26 || x.n == 32)
+        return 0;
+      x.c[x.n++] = (uint8_t)letter(u);
+      continue;
+    }
+    if (u < 0xc2 || u > 0xef || (*p & 192) != 128)
+      return 0;
+    if (u < 0xe0)
+      u = ((u & 31) << 6) | (*p++ & 63);
+    else {
+      u = ((u & 15) << 6) | (*p++ & 63);
+      if ((*p & 192) != 128)
+        return 0;
+      u = (u << 6) | (*p++ & 63);
+      if (u < 2048)
+        return 0;
+    }
+    if (u >= 0x300 && u <= 0x323) {
+      if (!combine(&x, u))
+        return 0;
+      continue;
+    }
+    if (x.n == 32 || !decode(u, &cell, &tone) || (tone && x.tone))
+      return 0;
+    if (tone)
+      x.tone = (uint8_t)tone;
+    x.c[x.n++] = (uint8_t)cell;
+  }
+  save_seed(&x);
+  *s = x;
+  return 1;
+}
+/* Match the app-visible suffix before deriving any deletion. The usual
+   path delegates to the original edit planner once the bytes agree. */
+static int edit_surrounding(BronzeCore* s,
+                            const BronzeCoreKeymap* map,
+                            const BronzeCoreKeyIndex* idx,
+                            BronzeCoreConfig cfg,
+                            unsigned key,
+                            const char* visible,
+                            size_t visible_bytes,
+                            char* out,
+                            int nfd,
+                            BronzeCoreEdit* delta) {
+  *out = 0;
+  *delta = (BronzeCoreEdit){0, 0, 1};
+  if (!bronzecore_config_valid(cfg) || !visible || visible_bytes > 160)
+    return 0;
+
+  char expected[161];
+  size_t expected_bytes = bronzecore_render(s, cfg, expected, nfd);
+  if (expected_bytes == visible_bytes &&
+      !bronze_memcmp(expected, visible, visible_bytes)) {
+    *delta = edit(s, map, idx, cfg, key, out, nfd);
+    return 1;
+  }
+
+  /* A seeded composition with no raw history can represent matching text
+     imported with a different tone position or Unicode representation. */
+  if (!s->seed_n || s->seed_n != s->n || s->seed_tone != s->tone || s->raw_n ||
+      s->pending_key || bronze_memcmp(s->seed, s->c, s->n) ||
+      bronze_memchr(visible, 0, visible_bytes))
+    return 0;
+  bronze_memcpy(expected, visible, visible_bytes);
+  expected[visible_bytes] = 0;
+  BronzeCore actual;
+  if (!bronzecore_import(&actual, cfg, expected) || actual.n != s->n ||
+      actual.tone != s->tone || bronze_memcmp(actual.c, s->c, s->n))
+    return 0;
+
+  if (!apply(s, map, idx, cfg, key))
+    return 1;
+  size_t removed = visible_bytes;
+  unsigned unit = BRONZECORE_GET(cfg, BRONZECORE_DELTA_SHIFT, 3);
+  if (unit != BRONZECORE_BYTE) {
+    removed = 0;
+    /* The accepted import contains only Vietnamese letters and their
+       U+0300-range combining marks (UTF-8 lead byte 0xCC). */
+    for (size_t i = 0; i < visible_bytes; ++i) {
+      unsigned c = (unsigned char)visible[i];
+      if ((c & 192) != 128 && (unit != BRONZECORE_DELTA_GRAPHEME || c != 0xcc))
+        ++removed;
+    }
+  }
+  size_t inserted = bronzecore_render(s, cfg, out, nfd);
+  *delta = (BronzeCoreEdit){removed, inserted, 0};
+  return 1;
+}
+int bronzecore_edit_surrounding(BronzeCore* s,
+                                const BronzeCoreKeymap* map,
+                                BronzeCoreConfig cfg,
+                                unsigned key,
+                                const char* visible,
+                                size_t visible_bytes,
+                                char* out,
+                                int nfd,
+                                BronzeCoreEdit* delta) {
+  return edit_surrounding(s, map, NULL, cfg, key, visible, visible_bytes, out,
+                          nfd, delta);
+}
+int bronzecore_edit_surrounding_indexed(BronzeCore* s,
+                                        const BronzeCoreKeyIndex* idx,
+                                        BronzeCoreConfig cfg,
+                                        unsigned key,
+                                        const char* visible,
+                                        size_t visible_bytes,
+                                        char* out,
+                                        int nfd,
+                                        BronzeCoreEdit* delta) {
+  return edit_surrounding(s, NULL, idx, cfg, key, visible, visible_bytes, out,
+                          nfd, delta);
+}
+size_t bronzecore_import_suffix(BronzeCore* s,
+                                BronzeCoreConfig cfg,
+                                const char* text) {
+  size_t n = bronze_strlen(text), start = n;
+  /* At most 8 base letters, 3 shapes and one tone in a valid syllable.
+     Ignore malformed bytes before the suffix, as in the original API. */
+  unsigned leads = 0;
+  while (start && n - start < 160) {
+    unsigned c = (unsigned char)text[start - 1];
+    if (c < 128 && (c | 32) - 'a' >= 26)
+      break;
+    if ((c & 192) != 128 && ++leads > 12)
+      break;
+    --start;
+  }
+  for (size_t i = start; i < n; ++i) {
+    if (((unsigned char)text[i] & 192) == 128)
+      continue;
+    BronzeCore tmp;
+    if (bronzecore_import(&tmp, cfg, text + i) && bronzecore_valid(&tmp, cfg)) {
+      *s = tmp;
+      return i;
+    }
+  }
+  return SIZE_MAX;
+}
+
+int bronzecore_restore(BronzeCore* s, int raw) {
+  if (s->seed_n)
+    return 0;
+  s->raw_view = !!raw;
+  return 1;
+}
+int bronzecore_key_history(BronzeCore* s,
+                           const BronzeCoreKeymap* map,
+                           BronzeCoreConfig cfg,
+                           unsigned key,
+                           BronzeCoreHistory* h) {
+  if (!h || h->count >= h->capacity || !h->items)
+    return 0;
+  h->items[h->count] = *s;
+  if (!bronzecore_key(s, map, cfg, key))
+    return 0;
+  ++h->count;
+  return 1;
+}
+int bronzecore_rollback(BronzeCore* s, BronzeCoreHistory* h) {
+  if (!h || !h->count || !h->items)
+    return 0;
+  *s = h->items[--h->count];
+  return 1;
+}
+
+/* Optional reversible history. Store overwritten slots too, including tails
+   beyond the current length, so rollback restores all 137 state bytes. */
+int bronzecore_key_log(BronzeCore* s,
+                       const BronzeCoreKeymap* map,
+                       BronzeCoreConfig cfg,
+                       unsigned key,
+                       BronzeCoreUndoLog* log) {
+  if (!log || !log->bytes || log->used > log->capacity)
+    return 0;
+  size_t left = log->capacity - log->used;
+  if (left < (key == 8 ? sizeof(BronzeCore) + 1 : 6))
+    return 0;
+  BronzeCore prev = *s;
+  if (!bronzecore_key(s, map, cfg, key))
+    return 0;
+  uint8_t* p = log->bytes + log->used;
+  size_t n = 0;
+  if (key == 8) {
+    bronze_memcpy(p, &prev, sizeof prev);
+    n = sizeof prev;
+  } else {
+    p[n++] = prev.raw[prev.raw_n];
+    p[n++] = (uint8_t)(prev.n | (prev.literal_undo << 7));
+    p[n++] = prev.tone;
+    p[n++] = prev.pending_key;
+    p[n++] = prev.pending_pos;
+    for (unsigned i = 0; i < s->n; ++i) {
+      if (s->c[i] == prev.c[i])
+        continue;
+      if (n + 3 > left) {
+        *s = prev;
+        return 0;
+      }
+      p[n++] = (uint8_t)i;
+      p[n++] = prev.c[i];
+    }
+  }
+  p[n] = (uint8_t)n;
+  log->used += n + 1;
+  return 1;
+}
+int bronzecore_rollback_log(BronzeCore* s, BronzeCoreUndoLog* log) {
+  if (!log || !log->bytes || !log->used || log->used > log->capacity)
+    return 0;
+  size_t n = log->bytes[log->used - 1];
+  if (n >= log->used)
+    return 0;
+  const uint8_t* p = log->bytes + log->used - n - 1;
+  if (n == sizeof(BronzeCore))
+    bronze_memcpy(s, p, n);
+  else {
+    if (n < 5 || n > 69 || !(n & 1) || !s->raw_n || (p[1] & 127) > 32)
+      return 0;
+    for (size_t i = 5; i < n; i += 2)
+      if (p[i] >= 32)
+        return 0;
+    s->raw[--s->raw_n] = p[0];
+    s->n = p[1] & 127;
+    s->literal_undo = p[1] >> 7;
+    s->tone = p[2];
+    s->pending_key = p[3];
+    s->pending_pos = p[4];
+    for (size_t i = 5; i < n; i += 2)
+      s->c[p[i]] = p[i + 1];
+  }
+  log->used -= n + 1;
+  return 1;
+}

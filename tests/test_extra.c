@@ -1,0 +1,42 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+#define main example_main
+#include "example.c"
+#undef main
+static void eq(BronzeCore* s, const char* w) {
+  char o[161];
+  bronzecore_render(s, 0, o, 0);
+  assert(!strcmp(o, w));
+}
+static void keys(BronzeCore* s, const char* k) {
+  while (*k)
+    assert(bronzecore_key(s, &map, 0, (unsigned char)*k++));
+}
+int main(void) {
+  BronzeCore s = {0};
+  keys(&s, "aaa");
+  eq(&s, "aa");
+  s = (BronzeCore){0};
+  keys(&s, "ddd");
+  eq(&s, "dd");
+  s = (BronzeCore){0};
+  keys(&s, "a11");
+  eq(&s, "a1");
+  s = (BronzeCore){0};
+  keys(&s, "a66");
+  eq(&s, "a6");
+  s = (BronzeCore){0};
+  keys(&s, "a");
+  assert(bronzecore_key(&s, &map, 0, BRONZECORE_ESCAPE('s')));
+  eq(&s, "as");
+  keys(&s, "\b");
+  eq(&s, "a");
+  assert(bronzecore_import(&s, 0, "đường"));
+  eq(&s, "đường");
+  keys(&s, "s");
+  eq(&s, "đướng");
+  keys(&s, "\b");
+  eq(&s, "đường");
+  assert(!bronzecore_import(&s, 0, "\xc0\x80"));
+  eq(&s, "đường");
+  printf("extra tests passed; state=%zu\n", sizeof s);
+}

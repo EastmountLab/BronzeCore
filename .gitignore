@@ -1,0 +1,16 @@
+# Meson build directories
+/build*/
+/stage/
+
+# Generated grammar header
+build/grammar.h
+
+# LSP and caches
+/.cache/
+compile_commands.json
+
+# Compiled objects and libraries
+*.o
+*.a
+*.so
+*.so.*

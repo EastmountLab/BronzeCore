@@ -1,0 +1,49 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+#define main example_main
+#include "example.c"
+#undef main
+static void eq(BronzeCore* s, BronzeCoreConfig c, const char* w) {
+  char o[161];
+  bronzecore_render(s, c, o, 0);
+  assert(!strcmp(o, w));
+}
+int main(void) {
+  BronzeCore s = {0}, slots[4];
+  BronzeCoreHistory h = {slots, 0, 4};
+  BronzeCoreConfig c =
+      BRONZECORE_CFG(BRONZECORE_PENDING_AFTER_ONSET, BRONZECORE_PENDING_SHIFT) |
+      BRONZECORE_CFG(BRONZECORE_GLIDE_PENDING, BRONZECORE_GLIDE_SHIFT);
+  assert(bronzecore_key(&s, &map, c, 'q'));
+  assert(bronzecore_key(&s, &map, c, 'u'));
+  assert(bronzecore_key(&s, &map, c, 's'));
+  eq(&s, c, "qus");
+  assert(bronzecore_key(&s, &map, c, 'a'));
+  eq(&s, c, "quá");
+  bronzecore_restore(&s, 1);
+  eq(&s, c, "qusa");
+  assert(bronzecore_key(&s, &map, c, 8));
+  eq(&s, c, "qus");
+  bronzecore_restore(&s, 0);
+  eq(&s, c, "qus");
+  s = (BronzeCore){0};
+  assert(bronzecore_key_history(&s, &map, 0, 'a', &h));
+  assert(bronzecore_key_history(&s, &map, 0, 's', &h));
+  eq(&s, 0, "á");
+  assert(bronzecore_rollback(&s, &h));
+  eq(&s, 0, "a");
+  assert(bronzecore_import_suffix(
+             &s, BRONZECORE_CFG(BRONZECORE_STRICT, BRONZECORE_SPELL_SHIFT),
+             "hello đường") == 6);
+  eq(&s, 0, "đường");
+  s = (BronzeCore){0};
+  c = BRONZECORE_CFG(BRONZECORE_STRICT, BRONZECORE_SPELL_SHIFT) |
+      BRONZECORE_CFG(BRONZECORE_IMMEDIATE, BRONZECORE_RESTORE_SHIFT) |
+      BRONZECORE_CFG(BRONZECORE_GRAPHEME, BRONZECORE_BACKSPACE_SHIFT);
+  const char* k = "Windows";
+  while (*k)
+    assert(bronzecore_key(&s, &map, c, *k++));
+  eq(&s, c, "Windows");
+  assert(bronzecore_key(&s, &map, c, 8));
+  eq(&s, c, "Window");
+  puts("new feature tests passed");
+}

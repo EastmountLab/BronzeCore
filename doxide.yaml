@@ -1,0 +1,5 @@
+title: BronzeCore
+description: Allocation-free Vietnamese composition engine.
+style: plain
+files:
+  - "include/*.h"
