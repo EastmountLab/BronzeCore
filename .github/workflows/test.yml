@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+name: Test
+
+'on':
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test / C89 / ${{ matrix.compiler }} / stdint ${{ matrix.stdint }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+        stdint: [auto, fallback]
+    env:
+      CC: ${{ matrix.compiler }}
+      STDINT_MODE: ${{ matrix.stdint }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "$CC" meson ninja-build pkg-config
+      - name: Configure
+        run: |
+          if [ "$STDINT_MODE" = fallback ]; then
+            export CFLAGS="-DBRONZECORE_HAVE_STDINT=0"
+          fi
+          meson setup build -Dc_std=c89 -Dwarning_level=3 -Dwerror=true
+      - name: Build
+        run: meson compile -C build
+      - name: Test
+        run: meson test -C build --print-errorlogs
+
+  sanitizers:
+    name: AddressSanitizer + UndefinedBehaviorSanitizer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CC: clang
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang meson ninja-build pkg-config
+      - name: Configure
+        run: >-
+          meson setup build -Dc_std=c89 -Dwarning_level=3 -Dwerror=true
+          -Dbuildtype=debug -Ddefault_library=static
+          -Db_sanitize=address,undefined
+      - name: Build
+        run: meson compile -C build
+      - name: Test
+        run: meson test -C build --print-errorlogs
