@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
-#define main sample_main
-#include "example.c"
-#undef main
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "example_map.h"
 
 #define STRICT_CFG BRONZECORE_CFG(BRONZECORE_STRICT, BRONZECORE_SPELL_SHIFT)
 
@@ -25,7 +26,8 @@ static void compose(const char* keys, const char* out, int complete) {
 int main(void) {
   BronzeCore s = {0};
   char decomposed[161];
-  for (size_t i = 0; i < sizeof good / sizeof *good; i++) {
+  size_t i;
+  for (i = 0; i < sizeof good / sizeof *good; i++) {
     if (!well_formed(good[i]))
       fprintf(stderr, "false reject: %s\n", good[i]);
     assert(well_formed(good[i]));
@@ -33,7 +35,7 @@ int main(void) {
     bronzecore_render(&s, STRICT_CFG, decomposed, 1);
     assert(well_formed(decomposed));
   }
-  for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+  for (i = 0; i < sizeof bad / sizeof *bad; i++) {
     if (well_formed(bad[i]))
       fprintf(stderr, "false accept: %s\n", bad[i]);
     assert(!well_formed(bad[i]));
@@ -45,7 +47,9 @@ int main(void) {
   compose("quuws", "quứ", 0);
   compose("tiee", "tiê", 0);
   printf(
-      "%zu positive in NFC/NFD, %zu structural negatives, 6 incremental "
+      "%lu positive in NFC/NFD, %lu structural negatives, 6 incremental "
       "cases\n",
-      sizeof good / sizeof *good, sizeof bad / sizeof *bad);
+      (unsigned long)(sizeof good / sizeof *good),
+      (unsigned long)(sizeof bad / sizeof *bad));
+  return 0;
 }

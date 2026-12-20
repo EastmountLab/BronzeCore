@@ -9,16 +9,19 @@ int main(void) {
                       "tie6ngs", "d9uowng2", "Dduowngf"};
   const char* expected[] = {"tiếng", "tiếng", "tiếng",
                             "tiếng", "đường", "Đường"};
-  for (size_t i = 0; i < sizeof in / sizeof *in; i++) {
+  size_t i;
+  for (i = 0; i < sizeof in / sizeof *in; i++) {
     BronzeCore s = {0};
     char out[161];
-    for (const char* p = in[i]; *p; p++)
+    const char* p;
+    for (p = in[i]; *p; p++)
       assert(bronzecore_key(&s, &map, 0, *p));
     bronzecore_render(&s, 0, out, 0);
     printf("%s -> %s\n", in[i], out);
     assert(!strcmp(out, expected[i]));
   }
-  printf("state=%zu rule=%zu map=%zu\n", sizeof(BronzeCore),
-         sizeof(BronzeCoreRule), sizeof(BronzeCoreKeymap));
+  printf("state=%lu rule=%lu map=%lu\n", (unsigned long)sizeof(BronzeCore),
+         (unsigned long)sizeof(BronzeCoreRule),
+         (unsigned long)sizeof(BronzeCoreKeymap));
   return 0;
 }

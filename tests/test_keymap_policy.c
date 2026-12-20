@@ -43,16 +43,17 @@ static void expect(const BronzeCoreKeymap* m,
                    const char* expected,
                    int boundary) {
   BronzeCoreKeyIndex index;
-  assert(bronzecore_index(&index, m));
   BronzeCore linear = {0}, indexed = {0};
-  for (const char* p = keys; *p; ++p) {
+  char out[BRONZECORE_OUTPUT_CAPACITY];
+  const char* p;
+  assert(bronzecore_index(&index, m));
+  for (p = keys; *p; ++p) {
     unsigned k = (unsigned char)*p;
     const int consumed = !boundary || p[1] != 0;
     assert(bronzecore_key(&linear, m, 0, k) == consumed);
     assert(bronzecore_key_indexed(&indexed, &index, 0, k) == consumed);
     assert(memcmp(&linear, &indexed, sizeof linear) == 0);
   }
-  char out[BRONZECORE_OUTPUT_CAPACITY];
   assert(bronzecore_commit(&indexed, 0, out, 0) == strlen(expected));
   if (strcmp(out, expected))
     fprintf(stderr, "%s: got %s, expected %s\n", keys, out, expected);
@@ -68,4 +69,5 @@ int main(void) {
   expect(&viqr, "a^'0", "â", 0);
   expect(&shape_first, "a#", "â", 0);
   expect(&tone_first, "a#", "á", 0);
+  return 0;
 }

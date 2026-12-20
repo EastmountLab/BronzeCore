@@ -4,7 +4,8 @@
 #include <stdlib.h>
 
 static void indent(FILE* out, unsigned depth) {
-  for (unsigned i = 0; i < depth; ++i) {
+  unsigned i;
+  for (i = 0; i < depth; ++i) {
     fputs("    ", out);
   }
 }
@@ -18,47 +19,47 @@ static int generate(FILE* out) {
       "#define BRONZECORE_GRAMMAR_H\n",
       out);
 
-#define RULE_CONST(name, ...)                                 \
-  do {                                                        \
-    if (depth)                                                \
-      return 0;                                               \
-    fprintf(out, "enum { %s = %s };\n", #name, #__VA_ARGS__); \
+#define RULE_CONST(name, value) \
+  do { \
+    if (depth) \
+      return 0; \
+    fprintf(out, "enum { %s = %s };\n", #name, #value); \
   } while (0)
-#define RULE_FUNCTION(type, name, ...)                                       \
-  do {                                                                       \
-    if (depth)                                                               \
-      return 0;                                                              \
-    fprintf(out, "static inline %s %s(%s) {\n", #type, #name, #__VA_ARGS__); \
-    ++depth;                                                                 \
+#define RULE_FUNCTION(type, name, params) \
+  do { \
+    if (depth) \
+      return 0; \
+    fprintf(out, "static %s %s%s {\n", #type, #name, #params); \
+    ++depth; \
   } while (0)
-#define RULE_LOCAL(type, name, ...)                            \
-  do {                                                         \
-    if (!depth)                                                \
-      return 0;                                                \
-    indent(out, depth);                                        \
-    fprintf(out, "%s %s = %s;\n", #type, #name, #__VA_ARGS__); \
+#define RULE_LOCAL(type, name, value) \
+  do { \
+    if (!depth) \
+      return 0; \
+    indent(out, depth); \
+    fprintf(out, "%s %s = %s;\n", #type, #name, #value); \
   } while (0)
-#define RULE_IF(...)                           \
-  do {                                         \
-    if (!depth)                                \
-      return 0;                                \
-    indent(out, depth);                        \
-    fprintf(out, "if (%s) {\n", #__VA_ARGS__); \
-    ++depth;                                   \
+#define RULE_IF(value) \
+  do { \
+    if (!depth) \
+      return 0; \
+    indent(out, depth); \
+    fprintf(out, "if (%s) {\n", #value); \
+    ++depth; \
   } while (0)
-#define RULE_RETURN(...)                        \
-  do {                                          \
-    if (!depth)                                 \
-      return 0;                                 \
-    indent(out, depth);                         \
-    fprintf(out, "return %s;\n", #__VA_ARGS__); \
+#define RULE_RETURN(value) \
+  do { \
+    if (!depth) \
+      return 0; \
+    indent(out, depth); \
+    fprintf(out, "return %s;\n", #value); \
   } while (0)
-#define RULE_END()        \
-  do {                    \
-    if (!depth)           \
-      return 0;           \
+#define RULE_END() \
+  do { \
+    if (!depth) \
+      return 0; \
     indent(out, --depth); \
-    fputs("}\n", out);    \
+    fputs("}\n", out); \
   } while (0)
 
 #include "grammar.define.h"

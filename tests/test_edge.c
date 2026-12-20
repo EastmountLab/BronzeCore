@@ -1,34 +1,39 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
-#define main example_main
-#include "example.c"
-#undef main
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "example_map.h"
 int main(void) {
   BronzeCoreKeyIndex idx;
+  int nfd;
+  unsigned unit;
   assert(bronzecore_index(&idx, &map));
-  for (int nfd = 0; nfd < 2; ++nfd)
-    for (unsigned unit = 0; unit < 3; ++unit) {
+  for (nfd = 0; nfd < 2; ++nfd)
+    for (unit = 0; unit < 3; ++unit) {
       BronzeCoreConfig cfg =
           BRONZECORE_CFG(BRONZECORE_GLIDE_PENDING, BRONZECORE_GLIDE_SHIFT) |
           BRONZECORE_PENDING_ANYWHERE |
           BRONZECORE_CFG(unit, BRONZECORE_DELTA_SHIFT);
       char text[161], out[161];
-      BronzeCore s = {0};
-      for (const char* k = "qu5jj"; *k; ++k)
+      BronzeCore s = {0}, empty = {0};
+      BronzeCoreEdit e;
+      const char* k;
+      for (k = "qu5jj"; *k; ++k)
         assert(bronzecore_key_indexed(&s, &idx, cfg, *k));
       bronzecore_render(&s, cfg, text, nfd);
       assert(!strcmp(text, "qu5jj"));
-      BronzeCoreEdit e = bronzecore_edit_indexed(&s, &idx, cfg, 'u', out, nfd);
+      e = bronzecore_edit_indexed(&s, &idx, cfg, 'u', out, nfd);
       assert(!e.boundary && e.delete_chars == 3 && !strcmp(out, "jju"));
       assert(bronzecore_restore(&s, 1));
       e = bronzecore_edit_indexed(&s, &idx, cfg, 8, out, nfd);
       assert(!e.boundary && e.delete_chars == 1 && !e.insert_bytes);
       assert(bronzecore_restore(&s, 0));
-      s = (BronzeCore){0};
+      s = empty;
       assert(bronzecore_import(&s, cfg, "ưonưon"));
       assert(bronzecore_key_indexed(&s, &idx, cfg, 'b'));
       bronzecore_render(&s, cfg, text, 0);
       assert(!strcmp(text, "ươnươnb"));
-      s = (BronzeCore){0};
+      s = empty;
       assert(bronzecore_import(&s, cfg, "ậ"));
       e = bronzecore_edit_indexed(&s, &idx, cfg, 's', out, 1);
       assert(e.delete_chars == (unit == BRONZECORE_BYTE             ? 4
@@ -39,9 +44,10 @@ int main(void) {
                               : "\xcc\x82\xcc\x81"));
     }
   printf(
-      "edge tests passed; BronzeCore=%zu Rule=%zu Config=%zu KeyIndex=%zu "
-      "UndoLog=%zu History=%zu\n",
-      sizeof(BronzeCore), sizeof(BronzeCoreRule), sizeof(BronzeCoreConfig),
-      sizeof(BronzeCoreKeyIndex), sizeof(BronzeCoreUndoLog),
-      sizeof(BronzeCoreHistory));
+      "edge tests passed; BronzeCore=%lu Rule=%lu Config=%lu KeyIndex=%lu "
+      "UndoLog=%lu History=%lu\n",
+      (unsigned long)sizeof(BronzeCore), (unsigned long)sizeof(BronzeCoreRule),
+      (unsigned long)sizeof(BronzeCoreConfig), (unsigned long)sizeof(BronzeCoreKeyIndex),
+      (unsigned long)sizeof(BronzeCoreUndoLog), (unsigned long)sizeof(BronzeCoreHistory));
+  return 0;
 }

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
-#define main example_main
-#include "example.c"
-#undef main
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "example_map.h"
 static void check(const char* keys,
                   const char* want,
                   int commit,
@@ -29,4 +30,5 @@ int main(void) {
         (BRONZECORE_CFG(BRONZECORE_ON_COMMIT, BRONZECORE_RESTORE_SHIFT) |
          BRONZECORE_CFG(BRONZECORE_STRICT, BRONZECORE_SPELL_SHIFT)));
   puts("6 core assertions passed");
+  return 0;
 }

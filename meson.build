@@ -1,6 +1,13 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 project('bronzecore', 'c', version : '0.1.0', license : 'MIT OR Apache-2.0', meson_version : '>=1.3',
-  default_options : ['c_std=c99', 'buildtype=release', 'default_library=both'])
+  default_options : ['c_std=c89', 'warning_level=3', 'werror=true', 'buildtype=release', 'default_library=both'])
+
+foreach is_native : [false, true]
+  cc = meson.get_compiler('c', native : is_native)
+  add_project_arguments(cc.get_supported_arguments(
+    '-pedantic-errors', '-Wstrict-prototypes', '-Wold-style-definition'),
+    language : 'c', native : is_native)
+endforeach
 
 # The generator runs on the build machine, even when the library is cross-built.
 grammar_codegen = executable('bronzecore-codegen', 'src/codegen/generate.c',
@@ -11,7 +18,7 @@ grammar_header = custom_target('bronzecore-grammar-header',
   command : [grammar_codegen, '@OUTPUT@'])
 
 bronzecore_inc = include_directories('include')
-bronzecore_lib = library('bronzecore', ['src/bronzecore.c', 'src/rules.c', grammar_header],
+bronzecore_lib = library('bronzecore', ['src/bronzecore.c', 'src/rules.c', 'src/profile.c', 'src/segment.c', 'src/dictionary.c', grammar_header],
   include_directories : bronzecore_inc, soversion : '0', install : true)
 bronzecore_dep = declare_dependency(link_with : bronzecore_lib,
   include_directories : bronzecore_inc, version : meson.project_version())
@@ -26,7 +33,7 @@ pc.generate(bronzecore_lib, name : 'BronzeCore', filebase : 'bronzecore', subdir
 
 core_tests = ['example', 'test_api_fixes', 'test_audit', 'test_complete', 'test_config',
               'test_core', 'test_grammar', 'test_edge', 'test_edit', 'test_extra',
-              'test_immediate', 'test_spell', 'test_keymap_policy', 'test_nfd_marks', 'test_rules']
+              'test_immediate', 'test_spell', 'test_keymap_policy', 'test_nfd_marks', 'test_rules', 'test_free_mark', 'test_lexicon', 'test_profile', 'test_segment', 'test_dictionary']
 foreach name : core_tests
   exe = executable('c-' + name, 'tests/' + name + '.c',
     dependencies : bronzecore_dep, override_options : ['b_ndebug=false'])

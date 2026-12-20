@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
-#define main example_main
-#include "example.c"
-#undef main
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "example_map.h"
 #include <stdlib.h>
 typedef struct {
   const char *in, *classic, *modern;
@@ -54,23 +55,27 @@ static size_t trim(const char* out, size_t len, unsigned unit, size_t del) {
   return len;
 }
 static void one(const Case* t, const BronzeCoreKeymap* km) {
+  unsigned style, unit, restore;
+  int nfd;
   BronzeCoreKeyIndex idx;
   assert(bronzecore_index(&idx, km));
-  for (unsigned style = 0; style < 2; style++)
-    for (int nfd = 0; nfd < 2; nfd++)
-      for (unsigned unit = 0; unit < 3; unit++)
-        for (unsigned restore = 0; restore < 3; restore++) {
+  for (style = 0; style < 2; style++)
+    for (nfd = 0; nfd < 2; nfd++)
+      for (unit = 0; unit < 3; unit++)
+        for (restore = 0; restore < 3; restore++) {
           BronzeCoreConfig c =
               BRONZECORE_CFG(style, BRONZECORE_STYLE_SHIFT) |
               BRONZECORE_CFG(unit, BRONZECORE_DELTA_SHIFT) |
               BRONZECORE_CFG(restore, BRONZECORE_RESTORE_SHIFT);
-          if (restore)
-            c |= BRONZECORE_CFG(BRONZECORE_STRICT, BRONZECORE_SPELL_SHIFT);
           BronzeCore a = {0}, b = {0}, z = {0};
           char x[161], y[161], got[161] = "", want[161];
           size_t len = 0;
           const char* target = style ? t->modern : t->classic;
-          for (const unsigned char* p = (const unsigned char*)t->in; *p; p++) {
+          const char *restore_keys = NULL, *show, *final;
+          const unsigned char* p;
+          if (restore)
+            c |= BRONZECORE_CFG(BRONZECORE_STRICT, BRONZECORE_SPELL_SHIFT);
+          for (p = (const unsigned char*)t->in; *p; p++) {
             BronzeCoreEdit e = bronzecore_edit(&a, km, c, *p, x, nfd),
                            f = bronzecore_edit_indexed(&b, &idx, c, *p, y, nfd);
             assert(!e.boundary && !f.boundary &&
@@ -86,7 +91,6 @@ static void one(const Case* t, const BronzeCoreKeymap* km) {
           }
           /* New independent grammar treats these as incomplete/exploratory
              spellings. Transform still follows keymap when restore is off. */
-          const char* restore_keys = NULL;
           if (!strcmp(t->in, "khoaw"))
             restore_keys = "khoaw";
           if (!strcmp(t->in, "quuws"))
@@ -98,10 +102,10 @@ static void one(const Case* t, const BronzeCoreKeymap* km) {
             bronzecore_render(&z, c, want, 1);
           } else
             strcpy(want, target);
-          const char* show = restore == BRONZECORE_IMMEDIATE && restore_keys
+          show = restore == BRONZECORE_IMMEDIATE && restore_keys
                                  ? restore_keys
                                  : want;
-          const char* final = restore != BRONZECORE_RESTORE_OFF && restore_keys
+          final = restore != BRONZECORE_RESTORE_OFF && restore_keys
                                   ? restore_keys
                                   : want;
           bronzecore_commit(&a, c, x, nfd);
@@ -114,24 +118,27 @@ static void one(const Case* t, const BronzeCoreKeymap* km) {
         }
 }
 int main(void) {
-  for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++)
-    one(&cases[i], &map);
+  unsigned i;
   static const BronzeCoreRule sorted[] = {
       BRONZECORE_T('!', 5), BRONZECORE_H('#'),
       BRONZECORE_R('#', BRONZECORE_O, BRONZECORE_O_HORN),
       BRONZECORE_R('#', BRONZECORE_U, BRONZECORE_U_HORN),
       BRONZECORE_R('#', BRONZECORE_A, BRONZECORE_A_BREVE)};
   const BronzeCoreKeymap alt = {sorted, 5};
-  one(&(Case)BOTH("hoa#c!", "hoặc"), &alt);
-  one(&(Case)BOTH("qua#p!", "quặp"), &alt);
-  one(&(Case)BOTH("mua#", "mưa"), &alt);
+  static const Case alt_cases[] = {
+      BOTH("hoa#c!", "hoặc"), BOTH("qua#p!", "quặp"), BOTH("mua#", "mưa")};
   /* A single explicit mark is still literal keymap policy. */
-  const BronzeCoreRule direct[] = {
+  static const BronzeCoreRule direct[] = {
       BRONZECORE_R('#', BRONZECORE_O, BRONZECORE_O_HORN)};
   BronzeCore s = {0};
   char out[161];
+  const BronzeCoreKeymap direct_map = {direct, 1};
+  for (i = 0; i < sizeof cases / sizeof *cases; i++)
+    one(&cases[i], &map);
+  for (i = 0; i < sizeof alt_cases / sizeof *alt_cases; i++)
+    one(&alt_cases[i], &alt);
   assert(bronzecore_import(&s, 0, "oa") &&
-         bronzecore_key(&s, &(BronzeCoreKeymap){direct, 1}, 0, '#'));
+         bronzecore_key(&s, &direct_map, 0, '#'));
   bronzecore_render(&s, 0, out, 0);
   assert(!strcmp(out, "ơa"));
   assert(bronzecore_import(&s, 0, "hoa") && bronzecore_key(&s, &map, 0, 'w'));
@@ -142,4 +149,5 @@ int main(void) {
   assert(!strcmp(out, "hoa"));
   printf("audit matrix %u passed, explicit keymap and imported suffix passed\n",
          checks);
+  return 0;
 }

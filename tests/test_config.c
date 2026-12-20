@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
-#define main example_main
-#include "example.c"
-#undef main
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "example_map.h"
 static void check(BronzeCoreConfig cfg, const char* k, const char* w) {
   BronzeCore s = {0};
   char o[161];
@@ -11,6 +12,7 @@ static void check(BronzeCoreConfig cfg, const char* k, const char* w) {
   assert(!strcmp(o, w));
 }
 int main(void) {
+  unsigned unit;
   check(0, "hoaf", "hòa");
   check(BRONZECORE_CFG(BRONZECORE_MODERN, BRONZECORE_STYLE_SHIFT), "hoaf",
         "hoà");
@@ -31,12 +33,13 @@ int main(void) {
   check(
       BRONZECORE_CFG(BRONZECORE_PENDING_AFTER_ONSET, BRONZECORE_PENDING_SHIFT),
       "d2u", "dù");
-  for (unsigned unit = 0; unit < 3; unit++) {
+  for (unit = 0; unit < 3; unit++) {
     BronzeCore s = {0};
     char o[161];
     BronzeCoreConfig cfg = BRONZECORE_CFG(unit, BRONZECORE_DELTA_SHIFT);
+    BronzeCoreEdit e;
     assert(bronzecore_import(&s, cfg, "á"));
-    BronzeCoreEdit e = bronzecore_edit(&s, &map, cfg, 'f', o, 1);
+    e = bronzecore_edit(&s, &map, cfg, 'f', o, 1);
     assert(e.delete_chars == (unit == BRONZECORE_DELTA_GRAPHEME ? 1
                               : unit == BRONZECORE_BYTE         ? 2
                                                                 : 1));
@@ -47,4 +50,5 @@ int main(void) {
       BRONZECORE_CFG(BRONZECORE_IMMEDIATE, BRONZECORE_RESTORE_SHIFT)));
   assert(sizeof(BronzeCoreConfig) == 2);
   puts("config tests passed");
+  return 0;
 }

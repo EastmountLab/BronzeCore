@@ -38,7 +38,8 @@ static const struct {
 };
 
 int main(void) {
-  for (size_t i = 0; i < sizeof forms / sizeof *forms; ++i) {
+  size_t i;
+  for (i = 0; i < sizeof forms / sizeof *forms; ++i) {
     BronzeCore s = {0}, t = {0};
     char text[BRONZECORE_OUTPUT_CAPACITY];
     assert(bronzecore_import(&s, 0, forms[i].nfc));
@@ -48,14 +49,18 @@ int main(void) {
     assert(bronzecore_render(&t, 0, text, 0) == strlen(forms[i].nfc));
     assert(strcmp(text, forms[i].nfc) == 0);
   }
-  const BronzeCoreRule rules[] = {BRONZECORE_T('f', 2)};
-  const BronzeCoreKeymap map = {rules, sizeof rules / sizeof *rules};
-  const BronzeCoreConfig cfg =
-      BRONZECORE_CFG(BRONZECORE_DELTA_GRAPHEME, BRONZECORE_DELTA_SHIFT);
-  BronzeCore s = {0};
-  char text[BRONZECORE_OUTPUT_CAPACITY];
-  assert(bronzecore_import(&s, cfg, "â"));
-  BronzeCoreEdit e = bronzecore_edit(&s, &map, cfg, 'f', text, 1);
-  assert(!e.boundary && e.delete_chars == 1 && e.insert_bytes == 5);
-  assert(strcmp(text, "a" CIRC GRAVE) == 0);
+  {
+    static const BronzeCoreRule rules[] = {BRONZECORE_T('f', 2)};
+    const BronzeCoreKeymap map = {rules, sizeof rules / sizeof *rules};
+    const BronzeCoreConfig cfg =
+        BRONZECORE_CFG(BRONZECORE_DELTA_GRAPHEME, BRONZECORE_DELTA_SHIFT);
+    BronzeCore s = {0};
+    char text[BRONZECORE_OUTPUT_CAPACITY];
+    BronzeCoreEdit e;
+    assert(bronzecore_import(&s, cfg, "â"));
+    e = bronzecore_edit(&s, &map, cfg, 'f', text, 1);
+    assert(!e.boundary && e.delete_chars == 1 && e.insert_bytes == 5);
+    assert(strcmp(text, "a" CIRC GRAVE) == 0);
+  }
+  return 0;
 }

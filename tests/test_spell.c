@@ -16,12 +16,14 @@ int main(void) {
   const char* yes[] = {"đường", "tiếng", "người", "Việt", "hòa",  "quá",  "gì",
                        "giếng", "quyển", "thuở",  "boặm", "nước", "khuỷu"};
   const char* no[] = {"aon", "eop", "uơ", "qu", "aht", "baiŋ", "bat"};
-  for (unsigned i = 0; i < sizeof yes / sizeof *yes; i++)
+  unsigned i;
+  for (i = 0; i < sizeof yes / sizeof *yes; i++)
     check(yes[i], 1);
-  for (unsigned i = 0; i < sizeof no / sizeof *no; i++) {
+  for (i = 0; i < sizeof no / sizeof *no; i++) {
     if (i == 5)
       continue;
     check(no[i], 0);
   }
   puts("19 spelling assertions passed");
+  return 0;
 }

@@ -2,7 +2,57 @@
 #ifndef BRONZECORE_H_INCLUDED
 #define BRONZECORE_H_INCLUDED
 #include <stddef.h> /* size_t in the public API and struct fields */
-#include <stdint.h> /* uint8_t, uint16_t, and SIZE_MAX */
+#include <limits.h>
+
+/* Override BRONZECORE_HAVE_STDINT=0 or 1 when the compiler cannot probe it. */
+#ifndef BRONZECORE_HAVE_STDINT
+#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L) || \
+    (defined(__cplusplus) && __cplusplus >= 201103L)
+#define BRONZECORE_HAVE_STDINT 1
+#elif defined(__has_include)
+#if __has_include(<stdint.h>)
+#define BRONZECORE_HAVE_STDINT 1
+#else
+#define BRONZECORE_HAVE_STDINT 0
+#endif
+#else
+#define BRONZECORE_HAVE_STDINT 0
+#endif
+#endif
+
+#if CHAR_BIT != 8
+#error BronzeCore requires octets (CHAR_BIT == 8)
+#endif
+
+#if BRONZECORE_HAVE_STDINT
+#include <stdint.h>
+typedef uint8_t BronzeCoreU8;
+typedef uint16_t BronzeCoreU16;
+typedef uint32_t BronzeCoreU32;
+#else
+typedef unsigned char BronzeCoreU8;
+#if USHRT_MAX == 65535U
+typedef unsigned short BronzeCoreU16;
+#elif UINT_MAX == 65535U
+typedef unsigned int BronzeCoreU16;
+#elif ULONG_MAX == 65535UL
+typedef unsigned long BronzeCoreU16;
+#else
+#error BronzeCore requires an unsigned 16-bit integer type
+#endif
+#if UINT_MAX == 4294967295UL
+typedef unsigned int BronzeCoreU32;
+#elif ULONG_MAX == 4294967295UL
+typedef unsigned long BronzeCoreU32;
+#elif USHRT_MAX == 4294967295UL
+typedef unsigned short BronzeCoreU32;
+#else
+#error BronzeCore requires an unsigned 32-bit integer type
+#endif
+#endif
+
+#define BRONZECORE_U16_MAX 65535U
+#define BRONZECORE_SIZE_MAX ((size_t)-1)
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -39,7 +89,7 @@ void* bronze_memchr(const void*, int, size_t);
 #else
 size_t bronze_strlen(const char*);
 #endif
-typedef uint16_t BronzeCoreConfig;
+typedef BronzeCoreU16 BronzeCoreConfig;
 /**
  * Required size of the caller-owned UTF-8 output buffer, including the
  * terminating NUL.
@@ -51,7 +101,7 @@ enum { BRONZECORE_OUTPUT_CAPACITY = 161 };
  *
  * A zero config enables: pending off, traditional style, key undo,
  * spelling off, restore off, same-key undo, contextual normalization,
- * and scalar delta units.
+ * scalar delta units, and contextual shape marking.
  */
 enum {
   BRONZECORE_PENDING_SHIFT = 0,
@@ -62,7 +112,8 @@ enum {
   BRONZECORE_UNDO_SHIFT = 8,
   BRONZECORE_NORM_SHIFT = 10,
   BRONZECORE_DELTA_SHIFT = 11,
-  BRONZECORE_GLIDE_SHIFT = 13
+  BRONZECORE_GLIDE_SHIFT = 13,
+  BRONZECORE_MARK_SHIFT = 14
 };
 
 /**
@@ -108,6 +159,15 @@ enum { BRONZECORE_CONTEXTUAL = 0, BRONZECORE_NORM_OFF = 1 };
 /** Glide handling for u following q. */
 enum { BRONZECORE_GLIDE_AS_VOWEL = 0, BRONZECORE_GLIDE_PENDING = 1 };
 
+/**
+ * Shape marking policy. Free marking accepts the first matching keymap
+ * rule without an orthographic probe. Tone placement, pending keys and
+ * normalization keep their own policies. Spelling validation and raw-key
+ * restore are not disabled; keep restore off to commit invalid syllables
+ * with their marks intact.
+ */
+enum { BRONZECORE_MARK_CONTEXTUAL = 0, BRONZECORE_MARK_FREE = 1 };
+
 /** Units used for the delete side of an edit delta. */
 enum {
   BRONZECORE_SCALAR = 0,
@@ -149,7 +209,7 @@ int bronzecore_config_valid(BronzeCoreConfig config);
  * one state concurrently from multiple threads.
  */
 typedef struct BronzeCore {
-  uint8_t c[32], n, tone, pending_key, pending_pos, raw[64], raw_n, seed[32],
+  BronzeCoreU8 c[32], n, tone, pending_key, pending_pos, raw[64], raw_n, seed[32],
       seed_n, seed_tone, literal_undo, raw_view;
 } BronzeCore;
 
@@ -184,7 +244,7 @@ enum {
  * destination nibbles; source 0 is a tone, source 14 a horn pair, and
  * source 13 the letter d.
  */
-typedef uint16_t BronzeCoreRule;
+typedef BronzeCoreU16 BronzeCoreRule;
 
 /**
  * Build a rule from a trigger key and source/destination values.
@@ -194,7 +254,7 @@ typedef uint16_t BronzeCoreRule;
  * @param b Destination character.
  */
 #define BRONZECORE_R(k, a, b)                             \
-  ((BronzeCoreRule)((uint8_t)(k) | ((unsigned)(a) << 8) | \
+  ((BronzeCoreRule)((BronzeCoreU8)(k) | ((unsigned)(a) << 8) | \
                     ((unsigned)(b) << 12)))
 
 /**
@@ -306,8 +366,8 @@ typedef enum BronzeCoreMergeStatus {
  */
 typedef struct BronzeCoreMergeResult {
   BronzeCoreMergeStatus status;
-  size_t merged_count;    ///< Unique, unambiguous rules.
-  size_t conflict_count;  ///< All distinct candidates in conflicting groups.
+  size_t merged_count;    /**< Unique, unambiguous rules. */
+  size_t conflict_count;  /**< All distinct candidates in conflicting groups. */
 } BronzeCoreMergeResult;
 
 /**
@@ -339,6 +399,161 @@ BronzeCoreMergeResult bronzecore_merge_rules(const BronzeCoreKeymap* maps,
                                              size_t merged_capacity,
                                              BronzeCoreRule* conflicts,
                                              size_t conflict_capacity);
+
+/** Serialized profile v1: BCRP, version 1, LE16 config and count, LE16 rules. */
+enum { BRONZECORE_PROFILE_HEADER_SIZE = 9 };
+
+typedef enum BronzeCoreProfileStatus {
+  BRONZECORE_PROFILE_OK,
+  BRONZECORE_PROFILE_NO_SPACE,
+  BRONZECORE_PROFILE_INVALID,
+  BRONZECORE_PROFILE_UNSUPPORTED_VERSION
+} BronzeCoreProfileStatus;
+
+typedef struct BronzeCoreProfileResult {
+  BronzeCoreProfileStatus status;
+  size_t bytes;       /**< Exact serialized byte count. */
+  size_t rule_count;  /**< Exact decoded rule count. */
+} BronzeCoreProfileResult;
+
+/**
+ * Encode the configuration and ordered rules, not state or indexes.
+ * Pass NULL and zero capacity to query size. Invalid input or a short
+ * buffer leaves output unchanged. Input and output must not overlap.
+ */
+BronzeCoreProfileResult bronzecore_profile_serialize(
+    BronzeCoreConfig cfg, const BronzeCoreKeymap* map, BronzeCoreU8* bytes,
+    size_t capacity);
+
+/**
+ * Decode one entire profile, preserving rule order (including duplicates).
+ * No outputs change on error. config is optional; rules may be NULL at zero
+ * capacity. Input and output storage must not overlap.
+ */
+BronzeCoreProfileResult bronzecore_profile_deserialize(
+    const BronzeCoreU8* bytes, size_t length, BronzeCoreConfig* config,
+    BronzeCoreRule* rules, size_t rule_capacity);
+
+/** Maximum raw keys in one optional auto-segment run. */
+enum {
+  BRONZECORE_SEGMENT_MAX_KEYS = 128,
+  BRONZECORE_SEGMENT_OUTPUT_CAPACITY = BRONZECORE_SEGMENT_MAX_KEYS * 5 + 1
+};
+
+/** Borrowed NFC UTF-8 token, not necessarily NUL-terminated. Weight is > 0. */
+typedef struct BronzeCoreDictionaryEntry {
+  const char* word;
+  BronzeCoreU16 bytes, weight;
+} BronzeCoreDictionaryEntry;
+
+/** Immutable table sorted by unsigned UTF-8 bytes, with no duplicate keys. */
+typedef struct BronzeCoreDictionary {
+  const BronzeCoreDictionaryEntry* entries;
+  size_t count;
+} BronzeCoreDictionary;
+
+typedef enum BronzeCoreDictionaryStatus {
+  BRONZECORE_DICTIONARY_OK,
+  BRONZECORE_DICTIONARY_NO_SPACE,
+  BRONZECORE_DICTIONARY_INVALID
+} BronzeCoreDictionaryStatus;
+
+typedef struct BronzeCoreDictionaryResult {
+  BronzeCoreDictionaryStatus status;
+  size_t count;     /**< Unique entries on success. */
+  size_t required;  /**< Token count before deduplication. */
+} BronzeCoreDictionaryResult;
+
+/** Validate UTF-8, positive weights and strictly increasing byte order.
+ * Supply normalized NFC yourself. NULL represents an empty dictionary. */
+int bronzecore_dictionary_valid(const BronzeCoreDictionary* dictionary);
+
+/** Look up an exact case-sensitive word; return its weight or zero. */
+unsigned bronzecore_dictionary_find(const BronzeCoreDictionary* dictionary,
+                                     const char* nfc, size_t bytes);
+
+/**
+ * Parse ASCII-whitespace-separated NFC UTF-8 tokens (optional leading BOM).
+ * Sort and deduplicate into caller storage and assign each weight 1.
+ * Make a BronzeCoreDictionary from entries and result.count after success.
+ * Entries borrow input, which must remain immutable and alive. Input and
+ * output must not overlap. Pass NULL/0 to query capacity. Invalid input
+ * or insufficient capacity leaves entries unchanged. No file I/O.
+ */
+BronzeCoreDictionaryResult bronzecore_dictionary_load(
+    const char* text, size_t bytes, BronzeCoreDictionaryEntry* entries,
+    size_t capacity);
+
+
+/** Receive a candidate in NFC. Negative rejects, zero uses grammar,
+ * positive accepts (even a spelling exception) and supplies a weight. */
+typedef int (*BronzeCoreSegmentScore)(void* userdata, const char* nfc,
+                                      size_t bytes);
+
+typedef struct BronzeCoreSegmentOptions {
+  BronzeCoreSegmentScore score;  /**< Optional deterministic lexical score. */
+  void* userdata;
+  const BronzeCoreDictionary* dictionary;  /**< Optional external NFC words. */
+  int nfd;
+} BronzeCoreSegmentOptions;
+
+typedef enum BronzeCoreSegmentStatus {
+  BRONZECORE_SEGMENT_OK,
+  BRONZECORE_SEGMENT_LITERAL,
+  BRONZECORE_SEGMENT_NO_SPACE,
+  BRONZECORE_SEGMENT_INVALID
+} BronzeCoreSegmentStatus;
+
+typedef struct BronzeCoreSegmentResult {
+  BronzeCoreSegmentStatus status;
+  size_t output_bytes;  /**< Required bytes excluding the NUL, also on NO_SPACE. */
+  size_t syllables;     /**< Zero if no unique partition was found. */
+} BronzeCoreSegmentResult;
+
+/**
+ * Segment a contiguous printable ASCII keystroke run, composing each part
+ * with the selected keymap. Boundaries are internal; no separators are
+ * inserted. A tie or no valid path returns the input intact.
+ * With spelling disabled in cfg, segmentation itself uses Strict grammar.
+ * Optional lexical coverage ranks before fewer syllables and summed weight.
+ * Pass NULL, 0 for sizing; input and output must not overlap.
+ */
+BronzeCoreSegmentResult bronzecore_segment_keys(
+    const BronzeCoreKeymap* map, BronzeCoreConfig cfg, const char* keys,
+    size_t key_count, const BronzeCoreSegmentOptions* options,
+    char* out, size_t capacity);
+
+/** Caller-owned zero-initialized run; snapshot via bronzecore_segment_keys
+ * or commit and clear via bronzecore_segment_flush. */
+typedef struct BronzeCoreSegmentState {
+  char keys[BRONZECORE_SEGMENT_MAX_KEYS];
+  size_t count;
+  char visible[BRONZECORE_SEGMENT_OUTPUT_CAPACITY];  /**< Cached edit view. */
+  size_t visible_bytes;
+  int visible_valid;
+} BronzeCoreSegmentState;
+
+typedef enum BronzeCoreSegmentKeyStatus {
+  BRONZECORE_SEGMENT_BUFFERED,
+  BRONZECORE_SEGMENT_BOUNDARY,
+  BRONZECORE_SEGMENT_FULL,
+  BRONZECORE_SEGMENT_KEY_INVALID
+} BronzeCoreSegmentKeyStatus;
+
+/**
+ * BUFFERED means consumed (including backspace). BOUNDARY and FULL leave
+ * the key unconsumed: flush, then pass the boundary key or retry a full key.
+ * Escaped keys are boundaries. Punctuation in the keymap is an operator.
+ */
+BronzeCoreSegmentKeyStatus bronzecore_segment_key(
+    BronzeCoreSegmentState* state, const BronzeCoreKeymap* map,
+    BronzeCoreConfig cfg, unsigned key);
+
+/** Clear the run only after successful output (including literal fallback). */
+BronzeCoreSegmentResult bronzecore_segment_flush(
+    BronzeCoreSegmentState* state, const BronzeCoreKeymap* map,
+    BronzeCoreConfig cfg, const BronzeCoreSegmentOptions* options,
+    char* out, size_t capacity);
 
 /**
  * Feed one key through the keymap.
@@ -433,10 +648,116 @@ int bronzecore_delete_output(BronzeCore* s, BronzeCoreConfig config);
 
 /** Edit delta returned by the edit API. */
 typedef struct BronzeCoreEdit {
-  size_t delete_chars;  ///< Units to delete, in the configured unit.
-  size_t insert_bytes;  ///< UTF-8 bytes to insert.
-  int boundary;         ///< Non-zero when the state boundary was reached.
+  size_t delete_chars;  /**< Units to delete, in the configured unit. */
+  size_t insert_bytes;  /**< UTF-8 bytes to insert. */
+  int boundary;         /**< Non-zero when the state boundary was reached. */
 } BronzeCoreEdit;
+
+/** Events and matching modes for optional lexical rules. */
+enum {
+  BRONZECORE_MACRO_AUTO = 1,
+  BRONZECORE_MACRO_EXPLICIT = 2,
+  BRONZECORE_MACRO_RAW = 4,
+  BRONZECORE_MACRO_TRIGGER = 256
+};
+
+/** An exact, case-sensitive macro. All strings are immutable UTF-8. */
+typedef struct BronzeCoreMacro {
+  const char* trigger;       /**< Exact composed NFC or raw keys. */
+  const char* replacement;   /**< Borrowed verbatim; may be empty. */
+  const char* nfd;           /**< Optional replacement for NFD callers. */
+  unsigned flags;             /**< AUTO, EXPLICIT, or both; optionally RAW. */
+} BronzeCoreMacro;
+
+/**
+ * Caller-owned lookups. Each array is sorted by unsigned UTF-8 bytes:
+ * unique macro triggers and exact NFC spell exceptions. A zero count
+ * permits NULL. Keep both the arrays and strings alive during use.
+ */
+typedef struct BronzeCoreLexicon {
+  const BronzeCoreMacro* macros;
+  size_t macro_count;
+  const char* const* accepted;
+  size_t accepted_count;
+  const BronzeCoreDictionary* dictionary;  /**< Optional added spell exceptions. */
+} BronzeCoreLexicon;
+
+/** Text returned from caller scratch or borrowed from a matching macro. */
+typedef struct BronzeCoreText {
+  const char* text;
+  size_t bytes;
+  int expanded;
+} BronzeCoreText;
+
+/**
+ * Validate with exact NFC exceptions in addition to the regular grammar.
+ * Exceptions affect the commit decision, not candidate generation.
+ */
+int bronzecore_valid_lexicon(const BronzeCore* s,
+                             BronzeCoreConfig cfg,
+                             const BronzeCoreLexicon* lexicon);
+
+/**
+ * Finalize a word; consider automatic macros and spell exceptions before
+ * commit-time restoration. Explicit raw view bypasses the lexicon.
+ * Supply BRONZECORE_OUTPUT_CAPACITY bytes of scratch even when a macro
+ * matches; the returned text may be longer and borrow lexicon storage.
+ */
+BronzeCoreText bronzecore_commit_lexicon(const BronzeCore* s,
+                                          BronzeCoreConfig cfg,
+                                          const BronzeCoreLexicon* lexicon,
+                                          char* scratch,
+                                          int nfd);
+
+/**
+ * A single edit plan. ASCII delimiters finalize on a normal boundary.
+ * Do not replay a key when consumed is nonzero.
+ * Apply delta before clearing state on a boundary. The caller must own
+ * exactly the suffix shown by bronzecore_render(s, cfg, ..., nfd).
+ */
+typedef struct BronzeCoreLexicalEdit {
+  BronzeCoreEdit delta;
+  const char* text;
+  int expanded;
+  int consumed;
+} BronzeCoreLexicalEdit;
+
+/**
+ * Feed a regular key, or BRONZECORE_MACRO_TRIGGER for explicit expansion.
+ * On an explicit trigger with no match: no edit, no boundary, not consumed.
+ * With a match: finalize, consume the trigger, and leave clearing the
+ * finished state to the caller. Regular non-boundary edits do not look up
+ * macros. On a delimiter boundary, the caller still handles the delimiter.
+ */
+BronzeCoreLexicalEdit bronzecore_edit_lexicon(
+    BronzeCore* s, const BronzeCoreKeymap* map, BronzeCoreConfig cfg,
+    unsigned key, const BronzeCoreLexicon* lexicon, char* scratch, int nfd);
+
+/** Edit status and UTF-8 delta from the live Free Marking segment path. */
+typedef struct BronzeCoreSegmentEdit {
+  BronzeCoreSegmentKeyStatus key;
+  BronzeCoreSegmentStatus status;
+  BronzeCoreEdit delta;
+} BronzeCoreSegmentEdit;
+
+/**
+ * Feed a key, composing separate syllables as you type without inserting
+ * spaces. The incomplete tail remains editable. Output is a NUL-terminated
+ * insertion suffix; delta.delete_chars uses cfg's configured units.
+ *
+ * A buffered key is consumed only on successful output. Boundaries and
+ * FULL leave both state and key untouched; commit the already-visible text
+ * (or call bronzecore_segment_flush) before passing the boundary/retrying.
+ * On NO_SPACE no state or output changes, and the delta still reports both
+ * deletion units and required insertion bytes (excluding the NUL). Pass sufficient capacity to consume the key.
+ *
+ * The caller must own the previous visible suffix. Keep config, keymap,
+ * dictionary and normalization mode stable until the run is committed.
+ */
+BronzeCoreSegmentEdit bronzecore_segment_edit(
+    BronzeCoreSegmentState* state, const BronzeCoreKeymap* map,
+    BronzeCoreConfig cfg, unsigned key, const BronzeCoreSegmentOptions* options,
+    char* out, size_t capacity);
 
 /**
  * Feed one key and describe the resulting edit.
@@ -473,9 +794,9 @@ int bronzecore_restore(BronzeCore* s, int raw);
  * keeps hidden persistent memory.
  */
 typedef struct BronzeCoreHistory {
-  BronzeCore* items;  ///< Caller-owned state storage.
-  size_t count;       ///< Number of stored states.
-  size_t capacity;    ///< Capacity of items.
+  BronzeCore* items;  /**< Caller-owned state storage. */
+  size_t count;       /**< Number of stored states. */
+  size_t capacity;    /**< Capacity of items. */
 } BronzeCoreHistory;
 
 /**
@@ -511,7 +832,7 @@ int bronzecore_rollback(BronzeCore* s, BronzeCoreHistory* history);
  * @param s Composition state.
  * @param config Packed configuration.
  * @param text NUL-terminated UTF-8 input.
- * @return Byte offset of the adopted suffix, or SIZE_MAX if none is valid.
+ * @return Byte offset of the adopted suffix, or BRONZECORE_SIZE_MAX if none is valid.
  */
 size_t bronzecore_import_suffix(BronzeCore* s,
                                 BronzeCoreConfig config,
@@ -524,8 +845,8 @@ size_t bronzecore_import_suffix(BronzeCore* s,
  * more than 255 rules must use the unindexed API.
  */
 typedef struct BronzeCoreKeyIndex {
-  const BronzeCoreRule* rules;  ///< Rules borrowed from the keymap.
-  uint8_t start[129];           ///< Start offset per ASCII trigger.
+  const BronzeCoreRule* rules;  /**< Rules borrowed from the keymap. */
+  BronzeCoreU8 start[129];           /**< Start offset per ASCII trigger. */
 } BronzeCoreKeyIndex;
 
 /**
@@ -568,6 +889,11 @@ BronzeCoreEdit bronzecore_edit_indexed(BronzeCore* s,
                                        unsigned key,
                                        char* out,
                                        int nfd);
+
+/** Indexed variant of bronzecore_edit_lexicon(). */
+BronzeCoreLexicalEdit bronzecore_edit_lexicon_indexed(
+    BronzeCore* s, const BronzeCoreKeyIndex* index, BronzeCoreConfig cfg,
+    unsigned key, const BronzeCoreLexicon* lexicon, char* scratch, int nfd);
 
 /**
  * Edit an owned surrounding suffix immediately before the cursor.
@@ -634,9 +960,9 @@ int bronzecore_edit_surrounding_indexed(BronzeCore* s,
  * sizeof(BronzeCore) + 1 bytes.
  */
 typedef struct BronzeCoreUndoLog {
-  uint8_t* bytes;   ///< Caller-owned storage.
-  size_t used;      ///< Bytes currently used.
-  size_t capacity;  ///< Capacity of bytes.
+  BronzeCoreU8* bytes;   /**< Caller-owned storage. */
+  size_t used;      /**< Bytes currently used. */
+  size_t capacity;  /**< Capacity of bytes. */
 } BronzeCoreUndoLog;
 
 /**

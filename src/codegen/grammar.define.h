@@ -15,20 +15,20 @@ RULE_CONST(Y, 12);
 RULE_CONST(DD, 13);
 
 /* Pack short onset and coda spellings into integers. */
-RULE_FUNCTION(unsigned, two, unsigned a, unsigned b);
-RULE_RETURN((a << 8) | b);
+RULE_FUNCTION(BronzeCoreU32, two, (unsigned a, unsigned b));
+RULE_RETURN(((BronzeCoreU32)a << 8) | b);
 RULE_END();
 
-RULE_FUNCTION(unsigned, three, unsigned a, unsigned b, unsigned c);
+RULE_FUNCTION(BronzeCoreU32, three, (unsigned a, unsigned b, unsigned c));
 RULE_RETURN((two(a, b) << 8) | c);
 RULE_END();
 
 /* Vowel identity and onset spelling. */
-RULE_FUNCTION(int, vowel, unsigned c);
+RULE_FUNCTION(int, vowel, (unsigned c));
 RULE_RETURN((c >= A) && (c <= Y));
 RULE_END();
 
-RULE_FUNCTION(int, onset_allowed, unsigned o, unsigned first);
+RULE_FUNCTION(int, onset_allowed, (BronzeCoreU32 o, unsigned first));
 RULE_LOCAL(int, front, first == E || first == EC || first == I);
 RULE_LOCAL(int, cfront, front || (first == Y));
 RULE_IF(o == 'c');
@@ -51,25 +51,23 @@ RULE_RETURN(o == 0 || o == DD || o == 'b' || o == 'd' || o == 'h' || o == 'l' ||
 RULE_END();
 
 /* Coda classes, including checked syllables. */
-RULE_FUNCTION(int, coda_allowed, unsigned t);
+RULE_FUNCTION(int, coda_allowed, (unsigned t));
 RULE_RETURN(t == 0 || t == 'm' || t == 'n' || t == 'p' || t == 't' ||
             t == 'c' || t == two('c', 'h') || t == two('n', 'g') ||
             t == two('n', 'h'));
 RULE_END();
 
-RULE_FUNCTION(int, checked, unsigned t);
+RULE_FUNCTION(int, checked, (unsigned t));
 RULE_RETURN(t == 'p' || t == 't' || t == 'c' || t == two('c', 'h'));
 RULE_END();
 
 /* Vowel nucleus and final glide rules. */
-RULE_FUNCTION(int,
-              nucleus,
-              unsigned o,
+RULE_FUNCTION(int, nucleus, (BronzeCoreU32 o,
               unsigned a,
               unsigned b,
               int tailed,
               int medial,
-              int probe);
+              int probe));
 RULE_IF(b == 0);
 RULE_RETURN(vowel(a) && (tailed || probe || (!(a == AB || a == AC))));
 RULE_END();
@@ -87,7 +85,7 @@ RULE_END();
 RULE_RETURN((!medial) && (((a == U) && (b == OC)) || ((a == UH) && (b == OH))));
 RULE_END();
 
-RULE_FUNCTION(int, offglide, int medial, unsigned a, unsigned b, unsigned off);
+RULE_FUNCTION(int, offglide, (int medial, unsigned a, unsigned b, unsigned off));
 RULE_IF(b == 0);
 RULE_IF(off == I);
 RULE_RETURN(a == A || a == O || a == OC || a == OH || a == U || a == UH);
@@ -110,15 +108,13 @@ RULE_RETURN((off == U) &&
 RULE_END();
 
 /* Combine vowel, glide and coda predicates. */
-RULE_FUNCTION(int,
-              body,
-              unsigned o,
+RULE_FUNCTION(int, body, (BronzeCoreU32 o,
               unsigned a,
               unsigned b,
               unsigned c,
               unsigned t,
               int medial,
-              int probe);
+              int probe));
 RULE_IF(t != 0);
 RULE_IF((c != 0) || (!nucleus(o, a, b, 1, medial, probe)));
 RULE_RETURN(0);
@@ -147,7 +143,7 @@ RULE_RETURN((b != 0) && nucleus(o, a, 0, 1, medial, probe) &&
 RULE_END();
 
 /* Constrain the medial glide. */
-RULE_FUNCTION(int, medial_allowed, unsigned o, unsigned w, unsigned a);
+RULE_FUNCTION(int, medial_allowed, (BronzeCoreU32 o, unsigned w, unsigned a));
 RULE_IF(w == O);
 RULE_RETURN(a == A || a == AB || a == E);
 RULE_END();
@@ -160,16 +156,14 @@ RULE_RETURN((a == AC || a == EC || a == Y) ||
 RULE_END();
 
 /* Complete syllable and in-progress composition validation. */
-RULE_FUNCTION(int,
-              grammar,
-              unsigned o,
+RULE_FUNCTION(int, grammar, (BronzeCoreU32 o,
               unsigned a,
               unsigned b,
               unsigned c,
               unsigned t,
               unsigned tone,
               int strict,
-              int probe);
+              int probe));
 RULE_IF((!vowel(a)) || (!coda_allowed(t)));
 RULE_RETURN(0);
 RULE_END();

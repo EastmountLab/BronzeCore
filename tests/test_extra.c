@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
-#define main example_main
-#include "example.c"
-#undef main
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "example_map.h"
 static void eq(BronzeCore* s, const char* w) {
   char o[161];
   bronzecore_render(s, 0, o, 0);
@@ -12,19 +13,19 @@ static void keys(BronzeCore* s, const char* k) {
     assert(bronzecore_key(s, &map, 0, (unsigned char)*k++));
 }
 int main(void) {
-  BronzeCore s = {0};
+  BronzeCore s = {0}, empty = {0};
   keys(&s, "aaa");
   eq(&s, "aa");
-  s = (BronzeCore){0};
+  s = empty;
   keys(&s, "ddd");
   eq(&s, "dd");
-  s = (BronzeCore){0};
+  s = empty;
   keys(&s, "a11");
   eq(&s, "a1");
-  s = (BronzeCore){0};
+  s = empty;
   keys(&s, "a66");
   eq(&s, "a6");
-  s = (BronzeCore){0};
+  s = empty;
   keys(&s, "a");
   assert(bronzecore_key(&s, &map, 0, BRONZECORE_ESCAPE('s')));
   eq(&s, "as");
@@ -38,5 +39,6 @@ int main(void) {
   eq(&s, "đường");
   assert(!bronzecore_import(&s, 0, "\xc0\x80"));
   eq(&s, "đường");
-  printf("extra tests passed; state=%zu\n", sizeof s);
+  printf("extra tests passed; state=%lu\n", (unsigned long)sizeof s);
+  return 0;
 }

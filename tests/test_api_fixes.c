@@ -1,20 +1,21 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
-#define main example_main
-#include "example.c"
-#undef main
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "example_map.h"
 
 static BronzeCoreKeyIndex index_map;
 static size_t count_units(const char* text, size_t bytes, unsigned mode) {
+  size_t n = 0, i;
   if (mode == BRONZECORE_BYTE)
     return bytes;
-  size_t n = 0;
-  for (size_t i = 0; i < bytes;) {
+  for (i = 0; i < bytes;) {
     unsigned char lead = (unsigned char)text[i++];
     unsigned cp = lead;
     if (lead >= 0xc0) {
-      unsigned tails = lead >= 0xe0 ? 2 : 1;
+      unsigned tails = lead >= 0xe0 ? 2 : 1, j;
       cp = lead & (tails == 2 ? 15 : 31);
-      for (unsigned j = 0; j < tails; ++j) {
+      for (j = 0; j < tails; ++j) {
         assert(i < bytes && ((unsigned char)text[i] & 0xc0) == 0x80);
         cp = (cp << 6) | ((unsigned char)text[i++] & 63);
       }
@@ -31,9 +32,9 @@ static void apply_to_app(char* app,
                          unsigned unit,
                          BronzeCoreEdit edit,
                          const char* out) {
+  size_t len, end;
   assert(!edit.boundary);
-  size_t len = strlen(app);
-  size_t end = len;
+  end = len = strlen(app);
   while (end >= prefix &&
          count_units(app + end, len - end, unit) != edit.delete_chars) {
     assert(end > prefix);
@@ -91,12 +92,13 @@ static void test_literal(int indexed,
   const char* literal = nfd ? "cha\xcc\x80"
                               "o.!"
                             : "chào.!";
-  for (const char* p = "chaof"; *p; ++p)
+  const char* p;
+  BronzeCoreEdit e;
+  for (p = "chaof"; *p; ++p)
     apply_to_app(app, prefix, unit, edit_key(&s, indexed, cfg, *p, out, nfd),
                  out);
   assert(!strcmp(app + prefix, plain));
-  BronzeCoreEdit e =
-      edit_key(&s, indexed, cfg, BRONZECORE_ESCAPE('.'), out, nfd);
+  e = edit_key(&s, indexed, cfg, BRONZECORE_ESCAPE('.'), out, nfd);
   assert(!e.boundary && e.delete_chars == 0 && !strcmp(out, "."));
   apply_to_app(app, prefix, unit, e, out);
   assert(!strcmp(app + prefix, dot) && bronzecore_valid(&s, cfg));
@@ -126,11 +128,16 @@ static void test_surround(int indexed, unsigned unit, int nfd) {
                            "y"
                          : "thúy";
   const char* prefix = "A|";
-  char out[161], app[256];
-  snprintf(app, sizeof app, "%s%s", prefix, original);
-  BronzeCore s = {0};
-  BronzeCoreEdit e;
-  size_t off = bronzecore_import_suffix(&s, cfg, app);
+  static const char decomposed[] = {'a', (char)0xcc, (char)0x82, (char)0xcc,
+                                    (char)0x81};
+  char out[161], app[256], diff_out[161];
+  BronzeCore s = {0}, mirror, before;
+  BronzeCoreEdit e, diff;
+  size_t off;
+  assert(strlen(prefix) + strlen(original) < sizeof app);
+  strcpy(app, prefix);
+  strcat(app, original);
+  off = bronzecore_import_suffix(&s, cfg, app);
   assert(off == 2);
   assert(around(&s, indexed, cfg, 's', app + off, strlen(app + off), out, nfd,
                 &e));
@@ -140,9 +147,8 @@ static void test_surround(int indexed, unsigned unit, int nfd) {
   assert(!strcmp(app + off, want) && !memcmp(app, prefix, off));
 
   /* Current exact text can use the incremental planner again. */
-  BronzeCore mirror = s;
-  char diff_out[161];
-  BronzeCoreEdit diff = edit_key(&mirror, indexed, cfg, 'z', diff_out, nfd);
+  mirror = s;
+  diff = edit_key(&mirror, indexed, cfg, 'z', diff_out, nfd);
   assert(around(&s, indexed, cfg, 'z', app + off, strlen(app + off), out, nfd,
                 &e));
   assert(!e.boundary && e.delete_chars == diff.delete_chars &&
@@ -153,7 +159,7 @@ static void test_surround(int indexed, unsigned unit, int nfd) {
 
   /* Stale snapshot distinct from a real boundary, even after import. */
   assert(bronzecore_import(&s, cfg, original));
-  BronzeCore before = s;
+  before = s;
   assert(!around(&s, indexed, cfg, 's', "thay", 4, out, nfd, &e));
   assert(!*out && e.boundary && !e.delete_chars && !e.insert_bytes &&
          !memcmp(&s, &before, sizeof s));
@@ -165,8 +171,6 @@ static void test_surround(int indexed, unsigned unit, int nfd) {
 
   /* Accept a span without a NUL terminator, even if source and target
      normalization differ and the source has two combining marks. */
-  const char decomposed[] = {'a', (char)0xcc, (char)0x82, (char)0xcc,
-                             (char)0x81};
   assert(bronzecore_import(&s, cfg, "ấ"));
   assert(
       around(&s, indexed, cfg, 'f', decomposed, sizeof decomposed, out, 0, &e));
@@ -175,14 +179,16 @@ static void test_surround(int indexed, unsigned unit, int nfd) {
   assert(!strcmp(out, "ầ"));
 }
 int main(void) {
+  int indexed, nfd;
+  unsigned unit, restore, bk;
   assert(bronzecore_index(&index_map, &map));
-  for (int indexed = 0; indexed <= 1; ++indexed)
-    for (unsigned unit = BRONZECORE_SCALAR; unit <= BRONZECORE_DELTA_GRAPHEME;
+  for (indexed = 0; indexed <= 1; ++indexed)
+    for (unit = BRONZECORE_SCALAR; unit <= BRONZECORE_DELTA_GRAPHEME;
          ++unit)
-      for (int nfd = 0; nfd <= 1; ++nfd) {
-        for (unsigned restore = BRONZECORE_RESTORE_OFF;
+      for (nfd = 0; nfd <= 1; ++nfd) {
+        for (restore = BRONZECORE_RESTORE_OFF;
              restore <= BRONZECORE_IMMEDIATE; ++restore)
-          for (unsigned bk = BRONZECORE_KEYSTROKE; bk <= BRONZECORE_GRAPHEME;
+          for (bk = BRONZECORE_KEYSTROKE; bk <= BRONZECORE_GRAPHEME;
                ++bk)
             test_literal(indexed, unit, nfd, restore, bk);
         test_surround(indexed, unit, nfd);
