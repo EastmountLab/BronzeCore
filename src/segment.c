@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
-#include "bronzecore.h"
+#include "key_action.h"
 
 typedef struct SegmentPath {
   BronzeCoreU32 weight;
   BronzeCoreU16 next, parts, covered, unresolved, marks;
-  BronzeCoreU8 tied;
+  BronzeCoreU8 undos, tied;
 } SegmentPath;
 
 static int segment_feed(BronzeCore* state, const BronzeCoreKeymap* map,
@@ -20,6 +20,10 @@ static int segment_cmp(const SegmentPath* a, const SegmentPath* b) {
   /* Live candidates score consumed mark keystrokes before lexical coverage. */
   if (a->marks != b->marks)
     return a->marks > b->marks ? 1 : -1;
+  /* A literal undo and a newly applied mark can consume equally many keys.
+     Keep the actual undo ahead of dictionary coverage and open tails. */
+  if (a->undos != b->undos)
+    return a->undos > b->undos ? 1 : -1;
   if (a->covered != b->covered)
     return a->covered > b->covered ? 1 : -1;
   if (a->unresolved != b->unresolved)
@@ -78,15 +82,20 @@ static BronzeCoreSegmentResult segment(
     paths[i] = empty;
   for (i = key_count; i != 0;) {
     BronzeCore state = {0};
+    unsigned undos = 0;
     size_t j;
     --i;
     for (j = i; j < key_count; ++j) {
       unsigned last, score = 0;
-      int letters, decision = 0, complete, cmp;
+      int letters, decision = 0, complete, cmp, action;
+      unsigned key = (unsigned char)keys[j];
       SegmentPath path;
       size_t span;
-      if (!segment_feed(&state, map, fast, render_cfg, (unsigned char)keys[j]))
+      action = live ? bronzecore_key_action(&state, map, fast, render_cfg, key)
+                    : segment_feed(&state, map, fast, render_cfg, key);
+      if (!action)
         break;
+      undos += action == BRONZECORE_ACTION_LITERAL_UNDO;
       if (j + 1 < key_count && !paths[j + 1].parts)
         continue;
       /* A repeated operator can become literal punctuation: do not
@@ -119,6 +128,7 @@ static BronzeCoreSegmentResult segment(
         /* Do not split an explicit shape key into a new unmarked syllable
            while a tail is unfinished: aa must already show â. */
         size_t visible = state.n + !!state.pending_key;
+        path.undos = (BronzeCoreU8)(path.undos + undos);
         if (span > visible)
           path.marks = (BronzeCoreU16)(path.marks + span - visible);
       }

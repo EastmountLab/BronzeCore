@@ -4,6 +4,7 @@
  */
 #include "bronzecore.h"
 #include "grammar.h"
+#include "key_action.h"
 
 #if defined(__GNUC__) || defined(__clang__)
 #define NO_INLINE __attribute__((noinline))
@@ -258,7 +259,7 @@ static int append(BronzeCore* s, BronzeCoreConfig cfg, unsigned k) {
   s->c[s->n++] = (BronzeCoreU8)v;
   if (s->pending_key && vid(v) && !glide(s, cfg))
     s->pending_key = 0;
-  return 2; /* ASCII append, no previous letter changed. */
+  return BRONZECORE_ACTION_APPEND; /* No previous letter changed. */
 }
 static int transform(BronzeCore* s,
                      BronzeCoreConfig cfg,
@@ -286,9 +287,10 @@ static int transform(BronzeCore* s,
           s->tone = 0;
           s->literal_undo = 1;
           s->c[s->n++] = (BronzeCoreU8)letter(c);
-        } else
-          s->tone = (BronzeCoreU8)to;
-        return 1;
+          return BRONZECORE_ACTION_LITERAL_UNDO;
+        }
+        s->tone = (BronzeCoreU8)to;
+        return BRONZECORE_ACTION_REWRITE;
       }
       policy = BRONZECORE_GET(cfg, BRONZECORE_PENDING_SHIFT, 3);
       if (to && !s->pending_key &&
@@ -384,7 +386,7 @@ static int transform(BronzeCore* s,
         s->c[i] = (BronzeCoreU8)(f == BRONZECORE_D ? (old & 128 ? 'D' : 'd')
                                               : (old & 128) | f);
         s->c[s->n++] = (BronzeCoreU8)letter(c);
-        return 1;
+        return BRONZECORE_ACTION_LITERAL_UNDO;
       }
     }
   return (c | 32) - 'a' < 26 ? append(s, cfg, c) : 0;
@@ -418,7 +420,7 @@ static int forward(BronzeCore* s,
                    const BronzeCoreKeyIndex* idx,
                    BronzeCoreConfig cfg,
                    unsigned c) {
-  int action = 2;
+  int action = BRONZECORE_ACTION_APPEND;
   if (c & 128) {
     unsigned k = c & 127;
     if (k < 32 || k == 127 || !append(s, cfg, k))
@@ -455,8 +457,9 @@ static int forward(BronzeCore* s,
     }
     /* Skip normalization when every key was literal. */
     if (s->n >= 3 && (s->n != s->raw_n + 1 || s->seed_n) &&
-        !BRONZECORE_GET(cfg, BRONZECORE_NORM_SHIFT, 1) && normalize(s))
-      action = 1;
+        !BRONZECORE_GET(cfg, BRONZECORE_NORM_SHIFT, 1) && normalize(s) &&
+        action == BRONZECORE_ACTION_APPEND)
+      action = BRONZECORE_ACTION_REWRITE;
   }
   s->raw[s->raw_n++] = (BronzeCoreU8)c;
   return action;
@@ -553,6 +556,11 @@ static int apply(BronzeCore* s,
   if (key > 255 || s->raw_view || s->raw_n >= sizeof s->raw)
     return 0;
   return forward(s, map, idx, cfg, key);
+}
+int bronzecore_key_action(BronzeCore* s, const BronzeCoreKeymap* map,
+                          const BronzeCoreKeyIndex* index, BronzeCoreConfig cfg,
+                          unsigned key) {
+  return apply(s, map, index, cfg, key);
 }
 int bronzecore_key(BronzeCore* s,
                    const BronzeCoreKeymap* map,
@@ -805,7 +813,7 @@ static BronzeCoreEdit edit(BronzeCore* s,
   }
   /* The common append needs neither a prefix scan nor UTF-8 encoding.
      A pending literal may outlive its tone. Immediate view may switch. */
-  if (action == 2 && !ot && !pending && !raw &&
+  if (action == BRONZECORE_ACTION_APPEND && !ot && !pending && !raw &&
       (BRONZECORE_GET(cfg, BRONZECORE_RESTORE_SHIFT, 3) !=
            BRONZECORE_IMMEDIATE ||
        s->raw_n == s->n || s->seed_n)) {

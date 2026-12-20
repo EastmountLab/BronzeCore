@@ -140,6 +140,11 @@ int main(void) {
   one_opts = direct;
   one_opts.dictionary = &one_dictionary;
   live(telex, "aa", &one_opts, "â");
+  live(telex, "aaa", &one_opts, "aa");
+  live(telex, "aaa", NULL, "aa");
+  live(telex, "ass", &one_opts, "as");
+  live(&BRONZECORE_VNI, "a66", &one_opts, "a6");
+  live(&BRONZECORE_VIQR, "a^^", &one_opts, "a^");
 
   state = empty;
   e =
