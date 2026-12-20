@@ -196,3 +196,29 @@ int main(void) {
   Giữ cấu hình, keymap, từ điển và chế độ NFC/NFD ổn định trong mỗi run.
   API segment không chạy macro; API lexicon dành cho luồng ghép âm tiết
   thông thường.
+
+## Từ điển mẫu và sinh chuỗi phím
+
+[`data/vi-common.txt`](../data/vi-common.txt) chứa các tiếng Việt ở dạng
+UTF-8 NFC, mỗi dòng một token. Đọc file rồi truyền nội dung vào
+`bronzecore_dictionary_load()` để dùng cho lexicon hoặc auto-segment.
+Từ điển không được nhúng vào thư viện. Xem [nguồn và giấy phép dữ liệu](../data/vi-common.sources.md).
+
+`bronzecore-keygen` tìm một chuỗi phím có thể gõ ra chữ yêu cầu theo
+keymap hiện tại. Tool lấy phím và phép đổi chữ từ ruleset, rồi kiểm chứng
+chuỗi tìm được bằng chính engine. Tìm kiếm có giới hạn và không hứa liệt kê
+mọi cách gõ. Có thể cấp profile nhị phân để dùng keymap và config riêng.
+
+```sh
+meson compile -C build bronzecore-keygen
+build/bronzecore-keygen --keymap telex đường
+build/bronzecore-keygen --keymap vni tiếng
+build/bronzecore-keygen --keymap viqr --modern thuỷ
+build/bronzecore-keygen --profile my-profile.bcrp đường
+```
+
+Meson dùng cùng file từ điển để sinh `build/keygen-corpus.tsv` trên máy
+build. File này không nằm trong source tree. Test corpus đọc đầu ra đó
+và phát lại từng chuỗi qua engine thường và engine indexed, với cả NFC
+lẫn NFD. Các token chưa tìm được chuỗi phím vẫn có dòng trạng thái
+riêng trong fixture, không bị bỏ qua im lặng.

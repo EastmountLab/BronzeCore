@@ -18,7 +18,9 @@ grammar_header = custom_target('bronzecore-grammar-header',
   command : [grammar_codegen, '@OUTPUT@'])
 
 bronzecore_inc = include_directories('include')
-bronzecore_lib = library('bronzecore', ['src/bronzecore.c', 'src/rules.c', 'src/profile.c', 'src/segment.c', 'src/dictionary.c', grammar_header],
+bronzecore_sources = ['src/bronzecore.c', 'src/rules.c', 'src/profile.c',
+                      'src/segment.c', 'src/dictionary.c', grammar_header]
+bronzecore_lib = library('bronzecore', bronzecore_sources,
   include_directories : bronzecore_inc, soversion : '0', install : true)
 bronzecore_dep = declare_dependency(link_with : bronzecore_lib,
   include_directories : bronzecore_inc, version : meson.project_version())
@@ -39,6 +41,33 @@ foreach name : core_tests
     dependencies : bronzecore_dep, override_options : ['b_ndebug=false'])
   test('c-' + name, exe, suite : 'c')
 endforeach
+
+# Test data is generated on the build machine, including during cross builds.
+# Neither the tool nor its corpus is linked into the target library.
+keygen_dep = bronzecore_dep
+if meson.is_cross_build()
+  keygen_host_core = static_library('bronzecore-keygen-host', bronzecore_sources,
+    include_directories : bronzecore_inc, native : true, install : false)
+  keygen_dep = declare_dependency(link_with : keygen_host_core,
+    include_directories : bronzecore_inc)
+endif
+keygen = executable('bronzecore-keygen',
+  'tools/keygen.c', 'tools/keygen_search.c',
+  dependencies : keygen_dep, native : true, install : false)
+keygen_search_test = executable('c-test_keygen_search',
+  'tests/test_keygen_search.c', 'tools/keygen_search.c',
+  include_directories : include_directories('tools'), dependencies : keygen_dep,
+  native : true)
+test('c-test_keygen_search', keygen_search_test, suite : 'c')
+common_dictionary = files('data/vi-common.txt')
+keygen_fixture = custom_target('keygen-corpus',
+  input : common_dictionary, output : 'keygen-corpus.tsv',
+  command : [keygen, '--corpus', '@INPUT@', '@OUTPUT@'])
+keygen_replay = executable('c-test_keygen_corpus', 'tests/test_keygen_corpus.c',
+  dependencies : bronzecore_dep)
+test('c-test_keygen_corpus', keygen_replay,
+  args : [keygen_fixture, common_dictionary, '100'], depends : keygen_fixture,
+  suite : 'c', timeout : 120)
 
 doxide = find_program('doxide', required : false)
 if doxide.found()
