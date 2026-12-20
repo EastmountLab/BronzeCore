@@ -15,7 +15,19 @@ Allocation-free Vietnamese composition engine.
 | [BronzeCoreKeymap](BronzeCoreKeymap/) | Caller-owned keymap. |
 | [BronzeCoreMergeStatus](BronzeCoreMergeStatus/) | Result of merging rules into two caller-owned output buffers. |
 | [BronzeCoreMergeResult](BronzeCoreMergeResult/) | Rule counts returned by bronzecore_merge_rules(). |
+| [BronzeCoreProfileResult](BronzeCoreProfileResult/) |  |
+| [BronzeCoreDictionaryEntry](BronzeCoreDictionaryEntry/) | Borrowed NFC UTF-8 token, not necessarily NUL-terminated. |
+| [BronzeCoreDictionary](BronzeCoreDictionary/) | Immutable table sorted by unsigned UTF-8 bytes, with no duplicate keys. |
+| [BronzeCoreDictionaryResult](BronzeCoreDictionaryResult/) |  |
+| [BronzeCoreSegmentOptions](BronzeCoreSegmentOptions/) |  |
+| [BronzeCoreSegmentResult](BronzeCoreSegmentResult/) |  |
+| [BronzeCoreSegmentState](BronzeCoreSegmentState/) | Caller-owned zero-initialized run; snapshot via bronzecore_segment_keys or commit and clear via bronzecore_segment_flush.  |
 | [BronzeCoreEdit](BronzeCoreEdit/) | Edit delta returned by the edit API. |
+| [BronzeCoreMacro](BronzeCoreMacro/) | An exact, case-sensitive macro. |
+| [BronzeCoreLexicon](BronzeCoreLexicon/) | Caller-owned lookups. |
+| [BronzeCoreText](BronzeCoreText/) | Text returned from caller scratch or borrowed from a matching macro. |
+| [BronzeCoreLexicalEdit](BronzeCoreLexicalEdit/) | A single edit plan. |
+| [BronzeCoreSegmentEdit](BronzeCoreSegmentEdit/) | Edit status and UTF-8 delta from the live Free Marking segment path. |
 | [BronzeCoreHistory](BronzeCoreHistory/) | Caller-owned optional undo stack. |
 | [BronzeCoreKeyIndex](BronzeCoreKeyIndex/) | Optional shared ASCII index over an immutable keymap. |
 | [BronzeCoreUndoLog](BronzeCoreUndoLog/) | Caller-owned LIFO undo log. |
@@ -25,6 +37,7 @@ Allocation-free Vietnamese composition engine.
 | Name | Description |
 | ---- | ----------- |
 | [BronzeCoreRule](#BronzeCoreRule) | Packed rule: trigger key plus source and destination characters. The low byte is the ASCII trigger. The high byte holds source and destination nibbles; source 0 is a tone, source 14 a horn pair, and source 13 the letter d.  |
+| [BronzeCoreSegmentScore](#BronzeCoreSegmentScore) | Receive a candidate in NFC. |
 
 ## Macros
 
@@ -55,6 +68,14 @@ Allocation-free Vietnamese composition engine.
 | ---- | ----------- |
 | [bronzecore_config_valid](#bronzecore_config_valid) | Check that a configuration only uses defined field values. |
 | [bronzecore_merge_rules](#bronzecore_merge_rules) | Merge sorted input keymaps without allocating. |
+| [bronzecore_profile_serialize](#bronzecore_profile_serialize) | Encode the configuration and ordered rules, not state or indexes. |
+| [bronzecore_profile_deserialize](#bronzecore_profile_deserialize) | Decode one entire profile, preserving rule order (including duplicates). |
+| [bronzecore_dictionary_valid](#bronzecore_dictionary_valid) | Validate UTF-8, positive weights and strictly increasing byte order. |
+| [bronzecore_dictionary_find](#bronzecore_dictionary_find) | Look up an exact case-sensitive word; return its weight or zero.  |
+| [bronzecore_dictionary_load](#bronzecore_dictionary_load) | Parse ASCII-whitespace-separated NFC UTF-8 tokens (optional leading BOM). |
+| [bronzecore_segment_keys](#bronzecore_segment_keys) | Segment a contiguous printable ASCII keystroke run, composing each part with the selected keymap. |
+| [bronzecore_segment_key](#bronzecore_segment_key) | BUFFERED means consumed (including backspace). |
+| [bronzecore_segment_flush](#bronzecore_segment_flush) | Clear the run only after successful output (including literal fallback). |
 | [bronzecore_key](#bronzecore_key) | Feed one key through the keymap. |
 | [bronzecore_valid](#bronzecore_valid) | Test whether the current composition is structurally valid. |
 | [bronzecore_commit](#bronzecore_commit) | Write the committed word as NUL-terminated UTF-8. |
@@ -62,6 +83,10 @@ Allocation-free Vietnamese composition engine.
 | [bronzecore_render](#bronzecore_render) | Write the currently visible text as NUL-terminated UTF-8. |
 | [bronzecore_import](#bronzecore_import) | Seed a state from existing UTF-8 text. |
 | [bronzecore_delete_output](#bronzecore_delete_output) | Delete the last composed character or cancel a pending key. |
+| [bronzecore_valid_lexicon](#bronzecore_valid_lexicon) | Validate with exact NFC exceptions in addition to the regular grammar. |
+| [bronzecore_commit_lexicon](#bronzecore_commit_lexicon) | Finalize a word; consider automatic macros and spell exceptions before commit-time restoration. Explicit raw view bypasses the lexicon. Supply BRONZECORE_OUTPUT_CAPACITY bytes of scratch even when a macro matches; the returned text may be longer and borrow lexicon storage.  |
+| [bronzecore_edit_lexicon](#bronzecore_edit_lexicon) | Feed a regular key, or BRONZECORE_MACRO_TRIGGER for explicit expansion. |
+| [bronzecore_segment_edit](#bronzecore_segment_edit) | Feed a key, composing separate syllables as you type without inserting spaces. |
 | [bronzecore_edit](#bronzecore_edit) | Feed one key and describe the resulting edit. |
 | [bronzecore_restore](#bronzecore_restore) | Switch between the composed and explicit raw-key views. |
 | [bronzecore_key_history](#bronzecore_key_history) | Feed one key while recording states in a caller-owned history. |
@@ -70,6 +95,7 @@ Allocation-free Vietnamese composition engine.
 | [bronzecore_index](#bronzecore_index) | Build an index over a keymap. |
 | [bronzecore_key_indexed](#bronzecore_key_indexed) | Feed one key using a prebuilt index. |
 | [bronzecore_edit_indexed](#bronzecore_edit_indexed) | Feed one key and describe the edit using a prebuilt index. |
+| [bronzecore_edit_lexicon_indexed](#bronzecore_edit_lexicon_indexed) | Indexed variant of bronzecore_edit_lexicon(). |
 | [bronzecore_edit_surrounding](#bronzecore_edit_surrounding) | Edit an owned surrounding suffix immediately before the cursor. |
 | [bronzecore_edit_surrounding_indexed](#bronzecore_edit_surrounding_indexed) | Indexed variant of bronzecore_edit_surrounding(). |
 | [bronzecore_key_log](#bronzecore_key_log) | Feed one key while appending to a caller-owned undo log. |
@@ -85,7 +111,7 @@ terminating NUL.
 
 A zero config enables: pending off, traditional style, key undo,
 spelling off, restore off, same-key undo, contextual normalization,
-and scalar delta units.
+scalar delta units, and contextual shape marking.
 
 
   - `BRONZECORE_TRADITIONAL = 0`
@@ -118,6 +144,14 @@ edit deltas.
     Glide handling for u following q.
 
 
+  - `BRONZECORE_MARK_CONTEXTUAL = 0`
+    Shape marking policy. Free marking accepts the first matching keymap
+rule without an orthographic probe. Tone placement, pending keys and
+normalization keep their own policies. Spelling validation and raw-key
+restore are not disabled; keep restore off to commit invalid syllables
+with their marks intact.
+
+
   - `BRONZECORE_SCALAR = 0`
     Units used for the delete side of an edit delta.
 
@@ -130,12 +164,24 @@ edit deltas.
     Character IDs understood by rule targets and the engine.
 
 
+  - `BRONZECORE_PROFILE_HEADER_SIZE = 9`
+    Serialized profile v1: BCRP, version 1, LE16 config and count, LE16 rules.
+
+
+  - `BRONZECORE_SEGMENT_MAX_KEYS = 128`
+    Maximum raw keys in one optional auto-segment run.
+
+
+  - `BRONZECORE_MACRO_AUTO = 1`
+    Events and matching modes for optional lexical rules.
+
+
 
 ## Type Alias Details
 
 ### BronzeCoreRule<a name="BronzeCoreRule"></a>
 
-> **`typedef uint16_t BronzeCoreRule`**
+> **`typedef BronzeCoreU16 BronzeCoreRule`**
 > 
 > Packed rule: trigger key plus source and destination characters.
 > 
@@ -143,6 +189,14 @@ edit deltas.
 > destination nibbles; source 0 is a tone, source 14 a horn pair, and
 > source 13 the letter d.
 > 
+
+### BronzeCoreSegmentScore<a name="BronzeCoreSegmentScore"></a>
+
+> **`typedef int (*BronzeCoreSegmentScore)(void* userdata, const char* nfc, size_t bytes)`**
+>
+> Receive a candidate in NFC. Negative rejects, zero uses grammar,
+> positive accepts (even a spelling exception) and supplies a weight.
+>
 
 ## Macro Details
 
@@ -326,6 +380,15 @@ edit deltas.
 >      Bytes written, excluding the terminating NUL.
 > 
 
+### bronzecore_commit_lexicon<a name="bronzecore_commit_lexicon"></a>
+> **`BronzeCoreText bronzecore_commit_lexicon(const BronzeCore* s, BronzeCoreConfig cfg, const BronzeCoreLexicon* lexicon, char* scratch, int nfd)`**
+>
+> Finalize a word; consider automatic macros and spell exceptions before
+> commit-time restoration. Explicit raw view bypasses the lexicon.
+> Supply BRONZECORE_OUTPUT_CAPACITY bytes of scratch even when a macro
+> matches; the returned text may be longer and borrow lexicon storage.
+>
+
 ### bronzecore_config_valid<a name="bronzecore_config_valid"></a>
 > **`int bronzecore_config_valid(BronzeCoreConfig config)`**
 > 
@@ -363,6 +426,30 @@ edit deltas.
 > 
 >      1 if the state changed, 0 if there was nothing to delete.
 > 
+
+### bronzecore_dictionary_find<a name="bronzecore_dictionary_find"></a>
+> **`unsigned bronzecore_dictionary_find(const BronzeCoreDictionary* dictionary, const char* nfc, size_t bytes)`**
+>
+> Look up an exact case-sensitive word; return its weight or zero.
+>
+
+### bronzecore_dictionary_load<a name="bronzecore_dictionary_load"></a>
+> **`BronzeCoreDictionaryResult bronzecore_dictionary_load( const char* text, size_t bytes, BronzeCoreDictionaryEntry* entries, size_t capacity)`**
+>
+> Parse ASCII-whitespace-separated NFC UTF-8 tokens (optional leading BOM).
+> Sort and deduplicate into caller storage and assign each weight 1.
+> Make a BronzeCoreDictionary from entries and result.count after success.
+> Entries borrow input, which must remain immutable and alive. Input and
+> output must not overlap. Pass NULL/0 to query capacity. Invalid input
+> or insufficient capacity leaves entries unchanged. No file I/O.
+>
+
+### bronzecore_dictionary_valid<a name="bronzecore_dictionary_valid"></a>
+> **`int bronzecore_dictionary_valid(const BronzeCoreDictionary* dictionary)`**
+>
+> Validate UTF-8, positive weights and strictly increasing byte order.
+> Supply normalized NFC yourself. NULL represents an empty dictionary.
+>
 
 ### bronzecore_edit<a name="bronzecore_edit"></a>
 > **`BronzeCoreEdit bronzecore_edit(BronzeCore* s, const BronzeCoreKeymap* map, BronzeCoreConfig config, unsigned key, char* out, int nfd)`**
@@ -438,6 +525,22 @@ edit deltas.
 > 
 >      Same as bronzecore_edit().
 > 
+
+### bronzecore_edit_lexicon<a name="bronzecore_edit_lexicon"></a>
+> **`BronzeCoreLexicalEdit bronzecore_edit_lexicon( BronzeCore* s, const BronzeCoreKeymap* map, BronzeCoreConfig cfg, unsigned key, const BronzeCoreLexicon* lexicon, char* scratch, int nfd)`**
+>
+> Feed a regular key, or BRONZECORE_MACRO_TRIGGER for explicit expansion.
+> On an explicit trigger with no match: no edit, no boundary, not consumed.
+> With a match: finalize, consume the trigger, and leave clearing the
+> finished state to the caller. Regular non-boundary edits do not look up
+> macros. On a delimiter boundary, the caller still handles the delimiter.
+>
+
+### bronzecore_edit_lexicon_indexed<a name="bronzecore_edit_lexicon_indexed"></a>
+> **`BronzeCoreLexicalEdit bronzecore_edit_lexicon_indexed( BronzeCore* s, const BronzeCoreKeyIndex* index, BronzeCoreConfig cfg, unsigned key, const BronzeCoreLexicon* lexicon, char* scratch, int nfd)`**
+>
+> Indexed variant of bronzecore_edit_lexicon().
+>
 
 ### bronzecore_edit_surrounding<a name="bronzecore_edit_surrounding"></a>
 > **`int bronzecore_edit_surrounding(BronzeCore* s, const BronzeCoreKeymap* map, BronzeCoreConfig cfg, unsigned key, const char* visible, size_t visible_bytes, char* out, int nfd, BronzeCoreEdit* delta)`**
@@ -595,7 +698,7 @@ edit deltas.
 >   - **Return**
 > 
 > 
->      Byte offset of the adopted suffix, or SIZE_MAX if none is valid.
+>      Byte offset of the adopted suffix, or BRONZECORE_SIZE_MAX if none is valid.
 > 
 
 ### bronzecore_index<a name="bronzecore_index"></a>
@@ -793,6 +896,22 @@ edit deltas.
 > supports at most 255 rules; the merge itself does not impose that limit.
 > 
 
+### bronzecore_profile_deserialize<a name="bronzecore_profile_deserialize"></a>
+> **`BronzeCoreProfileResult bronzecore_profile_deserialize( const BronzeCoreU8* bytes, size_t length, BronzeCoreConfig* config, BronzeCoreRule* rules, size_t rule_capacity)`**
+>
+> Decode one entire profile, preserving rule order (including duplicates).
+> No outputs change on error. config is optional; rules may be NULL at zero
+> capacity. Input and output storage must not overlap.
+>
+
+### bronzecore_profile_serialize<a name="bronzecore_profile_serialize"></a>
+> **`BronzeCoreProfileResult bronzecore_profile_serialize( BronzeCoreConfig cfg, const BronzeCoreKeymap* map, BronzeCoreU8* bytes, size_t capacity)`**
+>
+> Encode the configuration and ordered rules, not state or indexes.
+> Pass NULL and zero capacity to query size. Invalid input or a short
+> buffer leaves output unchanged. Input and output must not overlap.
+>
+
 ### bronzecore_raw<a name="bronzecore_raw"></a>
 > **`size_t bronzecore_raw(const BronzeCore* s, char* out)`**
 > 
@@ -906,6 +1025,48 @@ edit deltas.
 >      1 if an entry was undone, 0 if the log is empty.
 > 
 
+### bronzecore_segment_edit<a name="bronzecore_segment_edit"></a>
+> **`BronzeCoreSegmentEdit bronzecore_segment_edit( BronzeCoreSegmentState* state, const BronzeCoreKeymap* map, BronzeCoreConfig cfg, unsigned key, const BronzeCoreSegmentOptions* options, char* out, size_t capacity)`**
+>
+> Feed a key, composing separate syllables as you type without inserting
+> spaces. The incomplete tail remains editable. Output is a NUL-terminated
+> insertion suffix; delta.delete_chars uses cfg's configured units.
+>
+> A buffered key is consumed only on successful output. Boundaries and
+> FULL leave both state and key untouched; commit the already-visible text
+> (or call bronzecore_segment_flush) before passing the boundary/retrying.
+> On NO_SPACE no state or output changes, and the delta still reports both
+> deletion units and required insertion bytes (excluding the NUL). Pass sufficient capacity to consume the key.
+>
+> The caller must own the previous visible suffix. Keep config, keymap,
+> dictionary and normalization mode stable until the run is committed.
+>
+
+### bronzecore_segment_flush<a name="bronzecore_segment_flush"></a>
+> **`BronzeCoreSegmentResult bronzecore_segment_flush( BronzeCoreSegmentState* state, const BronzeCoreKeymap* map, BronzeCoreConfig cfg, const BronzeCoreSegmentOptions* options, char* out, size_t capacity)`**
+>
+> Clear the run only after successful output (including literal fallback).
+>
+
+### bronzecore_segment_key<a name="bronzecore_segment_key"></a>
+> **`BronzeCoreSegmentKeyStatus bronzecore_segment_key( BronzeCoreSegmentState* state, const BronzeCoreKeymap* map, BronzeCoreConfig cfg, unsigned key)`**
+>
+> BUFFERED means consumed (including backspace). BOUNDARY and FULL leave
+> the key unconsumed: flush, then pass the boundary key or retry a full key.
+> Escaped keys are boundaries. Punctuation in the keymap is an operator.
+>
+
+### bronzecore_segment_keys<a name="bronzecore_segment_keys"></a>
+> **`BronzeCoreSegmentResult bronzecore_segment_keys( const BronzeCoreKeymap* map, BronzeCoreConfig cfg, const char* keys, size_t key_count, const BronzeCoreSegmentOptions* options, char* out, size_t capacity)`**
+>
+> Segment a contiguous printable ASCII keystroke run, composing each part
+> with the selected keymap. Boundaries are internal; no separators are
+> inserted. A tie or no valid path returns the input intact.
+> With spelling disabled in cfg, segmentation itself uses Strict grammar.
+> Optional lexical coverage ranks before fewer syllables and summed weight.
+> Pass NULL, 0 for sizing; input and output must not overlap.
+>
+
 ### bronzecore_valid<a name="bronzecore_valid"></a>
 > **`int bronzecore_valid(const BronzeCore* s, BronzeCoreConfig config)`**
 > 
@@ -926,4 +1087,11 @@ edit deltas.
 > 
 >      1 if valid, 0 otherwise.
 > 
+
+### bronzecore_valid_lexicon<a name="bronzecore_valid_lexicon"></a>
+> **`int bronzecore_valid_lexicon(const BronzeCore* s, BronzeCoreConfig cfg, const BronzeCoreLexicon* lexicon)`**
+>
+> Validate with exact NFC exceptions in addition to the regular grammar.
+> Exceptions affect the commit decision, not candidate generation.
+>
 

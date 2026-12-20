@@ -1,8 +1,8 @@
 # Ngữ pháp âm tiết BronzeCore
 
 BronzeCore sinh predicate C từ các khai báo trong `src/codegen/grammar.define.h`.
-`src/codegen/generate.c` là tool chỉ chạy lúc build. Các predicate được inline
-vào thư viện; không cấp phát heap hay tra ma trận đầu–nhân–cuối. Các danh sách
+`src/codegen/generate.c` là chương trình C89 chỉ chạy lúc build. Các predicate
+C89 sinh ra được biên dịch cùng thư viện; không cấp phát heap hay tra ma trận đầu–nhân–cuối. Các danh sách
 nhỏ trong luật mô tả **lớp ký tự** (như phụ âm cuối tắc), không liệt kê
 âm tiết hay ma trận tổ hợp.
 
@@ -22,7 +22,10 @@ nhỏ trong luật mô tả **lớp ký tự** (như phụ âm cuối tắc), kh
 4. Đặt thanh và kiểm âm tiết là hai việc riêng. Vị trí thanh `hòa/hoà`,
    `thủy/thuỷ` giữ theo lựa chọn tại engine. Đây là bộ lọc cấu trúc,
    không phải từ điển, không đoán tên riêng, không sửa từ giữa d/gi/r,
-   không tự phân đoạn. Bảo toàn map do người dùng chọn.
+   không tự phân đoạn bên trong API kiểm âm tiết. API auto-segment dùng
+   bộ kiểm này để tìm ranh giới nội bộ mà không chèn dấu cách. Xem
+   [cách dùng Free Marking và auto-segment](usage.md#free-marking-và-auto-segment).
+   Các phép biến đổi lấy từ keymap đã chọn.
 
 Nguồn dùng để viết luật:
 

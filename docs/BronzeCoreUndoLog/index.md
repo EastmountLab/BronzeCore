@@ -28,7 +28,7 @@ sizeof(BronzeCore) + 1 bytes.
 
 ### bytes<a name="bytes"></a>
 
-> **`uint8_t* bytes`**
+> **`BronzeCoreU8* bytes`**
 > 
 > Caller-owned storage.
 > 
