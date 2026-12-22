@@ -36,7 +36,7 @@ int main(void) {
         r.rule_count == 3);
   CHECK(bronzecore_profile_serialize(cfg, &map, bytes, sizeof wire - 1).status ==
         BRONZECORE_PROFILE_NO_SPACE);
-  CHECK(bronzecore_profile_serialize(0x8000, &map, bytes, sizeof bytes).status ==
+  CHECK(bronzecore_profile_serialize(0x8003, &map, bytes, sizeof bytes).status ==
         BRONZECORE_PROFILE_INVALID);
   for (i = 0; i < sizeof bytes; ++i)
     CHECK(bytes[i] == 0xee);
@@ -56,7 +56,7 @@ int main(void) {
   CHECK(bronzecore_profile_deserialize(bytes, sizeof wire, &decoded, output, 3)
             .status == BRONZECORE_PROFILE_UNSUPPORTED_VERSION);
   bytes[4] = 1;
-  bytes[6] = 0x80;
+  bytes[6] = 0x83;
   CHECK(bronzecore_profile_deserialize(bytes, sizeof wire, &decoded, output, 3)
             .status == BRONZECORE_PROFILE_INVALID);
   bytes[6] = wire[6];

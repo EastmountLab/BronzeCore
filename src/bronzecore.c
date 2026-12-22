@@ -26,8 +26,8 @@ static unsigned letter(unsigned c) {
   return v ? v | ((c & 32) ? 0 : 128) : c;
 }
 int bronzecore_config_valid(BronzeCoreConfig cfg) {
-  /* Reserved bit 15 and 11 in any of the five two-bit fields. */
-  return !(cfg & 0x8000) && !(cfg & (cfg >> 1) & 0x0951);
+  /* Reject 11 in any of the five two-bit fields. */
+  return !(cfg & (cfg >> 1) & 0x0951);
 }
 
 /* The regular groups of five tones consist of upper/lower codepoint pairs. */
@@ -193,7 +193,8 @@ static int valid_span(const BronzeCore* s,
                       int strict,
                       unsigned tone,
                       unsigned n,
-                      int probe) {
+                      int probe,
+                      int foreign_onset) {
   BronzeCoreU32 on = 0;
   unsigned pos = 0, tail = 0, a, b = 0, c = 0;
   if (!n || n > 8 || s->pending_key)
@@ -219,10 +220,11 @@ static int valid_span(const BronzeCore* s,
       return 0;
     tail = (tail << 8) | end;
   }
-  return grammar(on, a, b, c, tail, tone, strict, probe);
+  return grammar(on, a, b, c, tail, tone, strict, probe, foreign_onset);
 }
-static int valid(const BronzeCore* s, int strict, unsigned tone) {
-  return valid_span(s, strict, tone, s->n, 1);
+static int valid(const BronzeCore* s, BronzeCoreConfig cfg, int strict, unsigned tone) {
+  return valid_span(s, strict, tone, s->n, 1,
+                    BRONZECORE_GET(cfg, BRONZECORE_FOREIGN_ONSET_SHIFT, 1));
 }
 int bronzecore_valid(const BronzeCore* s, BronzeCoreConfig cfg) {
   unsigned n = s->n;
@@ -230,7 +232,7 @@ int bronzecore_valid(const BronzeCore* s, BronzeCoreConfig cfg) {
     --n;
   return valid_span(
       s, BRONZECORE_GET(cfg, BRONZECORE_SPELL_SHIFT, 3) == BRONZECORE_STRICT,
-      s->tone, n, 0);
+      s->tone, n, 0, BRONZECORE_GET(cfg, BRONZECORE_FOREIGN_ONSET_SHIFT, 1));
 }
 
 int bronzecore_index(BronzeCoreKeyIndex* index, const BronzeCoreKeymap* map) {
@@ -324,7 +326,7 @@ static int transform(BronzeCore* s,
       /* The u of qu belongs to the onset when a vowel follows. */
       spread =
           prev == BRONZECORE_U && !(i == 2 && (s->c[0] | 32) == 'q') &&
-          (BRONZECORE_GET(cfg, BRONZECORE_NORM_SHIFT, 1) || !valid(s, 1, 1));
+          (BRONZECORE_GET(cfg, BRONZECORE_NORM_SHIFT, 1) || !valid(s, cfg, 1, 1));
       if (spread)
         s->c[i - 1] = (s->c[i - 1] & 128) | BRONZECORE_U_HORN;
 
@@ -340,7 +342,7 @@ static int transform(BronzeCore* s,
                      to == BRONZECORE_O_CIRC) &&
                     vid(letter(c)) == from;
       if (!free_mark && (shared || doubled) &&
-          (i + 1 < s->n || (i && vid(s->c[i - 1]))) && !valid(s, 1, 1)) {
+          (i + 1 < s->n || (i && vid(s->c[i - 1]))) && !valid(s, cfg, 1, 1)) {
         int adjacent = i && vid(s->c[i - 1]) == from;
         /* A non-letter key dedicated to horns has no literal
            reading. Preserve explicit VNI / VIQR requests unless

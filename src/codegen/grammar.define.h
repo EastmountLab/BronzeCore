@@ -163,7 +163,8 @@ RULE_FUNCTION(int, grammar, (BronzeCoreU32 o,
               unsigned t,
               unsigned tone,
               int strict,
-              int probe));
+              int probe,
+              int foreign_onset));
 RULE_IF((!vowel(a)) || (!coda_allowed(t)));
 RULE_RETURN(0);
 RULE_END();
@@ -192,7 +193,8 @@ RULE_RETURN((b != I) &&
             (body(o, b, c, 0, t, 0, probe) ||
              (medial_allowed(o, b, c) && body(o, c, 0, 0, t, 1, probe))));
 RULE_END();
-RULE_IF(!onset_allowed(o, a));
+RULE_IF(!onset_allowed(o, a) &&
+        !(foreign_onset && (o == 'f' || o == 'j' || o == 'w' || o == 'z')));
 RULE_RETURN(0);
 RULE_END();
 RULE_IF((a == O) && (b == O) && (c == 0));

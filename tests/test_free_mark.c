@@ -47,7 +47,7 @@ int main(void) {
       BRONZECORE_CFG(BRONZECORE_ON_COMMIT, BRONZECORE_RESTORE_SHIFT);
 
   CHECK(bronzecore_config_valid(free_mark | strict | restore));
-  CHECK(!bronzecore_config_valid(free_mark | 0x8000u));
+  CHECK(bronzecore_config_valid(free_mark | 0x8000u));
   CHECK(!bronzecore_config_valid(
       free_mark | BRONZECORE_CFG(3, BRONZECORE_RESTORE_SHIFT)));
 

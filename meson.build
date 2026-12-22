@@ -35,7 +35,7 @@ pc.generate(bronzecore_lib, name : 'BronzeCore', filebase : 'bronzecore', subdir
 
 core_tests = ['example', 'test_api_fixes', 'test_audit', 'test_complete', 'test_config',
               'test_core', 'test_grammar', 'test_edge', 'test_edit', 'test_extra',
-              'test_immediate', 'test_spell', 'test_keymap_policy', 'test_nfd_marks', 'test_rules', 'test_free_mark', 'test_lexicon', 'test_profile', 'test_segment', 'test_dictionary']
+              'test_immediate', 'test_spell', 'test_keymap_policy', 'test_nfd_marks', 'test_rules', 'test_free_mark', 'test_foreign_onset', 'test_lexicon', 'test_profile', 'test_segment', 'test_dictionary']
 foreach name : core_tests
   exe = executable('c-' + name, 'tests/' + name + '.c',
     dependencies : bronzecore_dep, override_options : ['b_ndebug=false'])
@@ -73,4 +73,51 @@ doxide = find_program('doxide', required : false)
 if doxide.found()
   docs_cmd = 'cd "' + meson.project_source_root() + '" && doxide build --output docs'
   run_target('docs', command : [find_program('sh'), '-c', docs_cmd])
+endif
+
+if get_option('wasm')
+  # This target is orthogonal to the native/cross-compiled library. Clang
+  # supplies freestanding compiler headers and lld links the wasm module.
+  wasm_cc = find_program('clang', native : true)
+  wasm_sources = files('src/bronzecore.c', 'src/rules.c', 'src/profile.c',
+    'src/segment.c', 'src/dictionary.c', 'wasm/adapter.c', 'wasm/memory.c')
+  wasm_exports = [
+    'bc_reset', 'bc_preset', 'bc_rules_ptr', 'bc_rules_staging_ptr',
+    'bc_rules_count', 'bc_set_rules', 'bc_config', 'bc_set_config',
+    'bc_key', 'bc_edit', 'bc_delete_chars', 'bc_output_ptr', 'bc_output_bytes',
+    'bc_render', 'bc_commit', 'bc_raw', 'bc_profile_ptr', 'bc_profile_serialize',
+    'bc_profile_deserialize',
+  ]
+  wasm_export_args = []
+  foreach symbol : wasm_exports
+    wasm_export_args += ['-Wl,--export=' + symbol]
+  endforeach
+  wasm_install_dir = get_option('datadir') / 'bronzecore' / 'wasm'
+  wasm_module = custom_target('bronzecore-wasm',
+    input : wasm_sources,
+    output : 'bronzecore.wasm',
+    depends : grammar_header,
+    depend_files : files('include/bronzecore.h', 'src/key_action.h'),
+    command : [wasm_cc, '--target=wasm32-unknown-unknown', '-std=c89',
+      '-pedantic-errors', '-Wall', '-Wextra', '-Werror', '-Wstrict-prototypes',
+      '-Wold-style-definition', '-O3', '-ffreestanding', '-fno-builtin',
+      '-nostdlib', '-flto', '-DBRONZECORE_HAVE_STDINT=0',
+      '-Dbronze_memcpy=memcpy', '-Dbronze_memmove=memmove',
+      '-Dbronze_memcmp=memcmp', '-Dbronze_memchr=memchr', '-Dbronze_strlen=strlen',
+      '-I' + meson.current_build_dir(),
+      '-I' + meson.current_source_dir() / 'include',
+      '-Wl,--no-entry,--export-memory,--gc-sections,--strip-all',
+      '-Wl,-z,stack-size=16384,--initial-memory=65536,--max-memory=65536',
+      wasm_export_args, '@INPUT@', '-o', '@OUTPUT@'],
+    build_by_default : true, install : true, install_dir : wasm_install_dir)
+  wasm_wrapper = configure_file(input : 'wasm/engine.mjs', output : 'engine.mjs',
+    copy : true, install : true, install_dir : wasm_install_dir)
+  node = find_program('node', native : true, required : false)
+  if node.found()
+    test('wasm-keygen-corpus', node,
+      args : [files('wasm/test.mjs'), wasm_module, wasm_wrapper, keygen_fixture, common_dictionary],
+      depends : [wasm_module, keygen_fixture], suite : 'wasm', timeout : 120)
+  else
+    message('Node.js unavailable; the WASM corpus test is disabled.')
+  endif
 endif

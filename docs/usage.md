@@ -49,6 +49,11 @@ trả phím gốc khi commit một âm tiết không hợp lệ. Chọn đơn v�
 theo frontend: scalar Unicode (mặc định), byte UTF-8 hoặc cụm ký tự.
 Tham số `nfd` của API xuất chữ độc lập với các trường cấu hình.
 
+`BRONZECORE_CFG(BRONZECORE_FOREIGN_ONSET_ON, BRONZECORE_FOREIGN_ONSET_SHIFT)`
+(bit 15, mặc định tắt) chấp nhận phụ âm đầu đơn `f/j/w/z`, ví dụ
+`zùi`, `fến`. Luật vần, phụ âm cuối, thanh điệu và ưu tiên keymap
+không đổi. Profile cũ vẫn đọc được; bản cũ không hiểu profile bật bit 15.
+
 Một profile `BCRP` v1 lưu config và danh sách rule theo đúng thứ tự bằng
 số nguyên little-endian. Profile không chứa con trỏ, state, dictionary,
 index hay dữ liệu undo; frontend tự lưu và nạp các byte.

@@ -101,7 +101,7 @@ enum { BRONZECORE_OUTPUT_CAPACITY = 161 };
  *
  * A zero config enables: pending off, traditional style, key undo,
  * spelling off, restore off, same-key undo, contextual normalization,
- * scalar delta units, and contextual shape marking.
+ * scalar delta units, contextual shape marking, and standard onsets.
  */
 enum {
   BRONZECORE_PENDING_SHIFT = 0,
@@ -113,7 +113,8 @@ enum {
   BRONZECORE_NORM_SHIFT = 10,
   BRONZECORE_DELTA_SHIFT = 11,
   BRONZECORE_GLIDE_SHIFT = 13,
-  BRONZECORE_MARK_SHIFT = 14
+  BRONZECORE_MARK_SHIFT = 14,
+  BRONZECORE_FOREIGN_ONSET_SHIFT = 15
 };
 
 /**
@@ -167,6 +168,9 @@ enum { BRONZECORE_GLIDE_AS_VOWEL = 0, BRONZECORE_GLIDE_PENDING = 1 };
  * with their marks intact.
  */
 enum { BRONZECORE_MARK_CONTEXTUAL = 0, BRONZECORE_MARK_FREE = 1 };
+
+/** Permit single-letter f/j/w/z onsets without relaxing rhyme or tone rules. */
+enum { BRONZECORE_FOREIGN_ONSET_OFF = 0, BRONZECORE_FOREIGN_ONSET_ON = 1 };
 
 /** Units used for the delete side of an edit delta. */
 enum {
