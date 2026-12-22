@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "../tools/utf8-buffer.h"
 #include "example_map.h"
 
 #define MAP(name)                        \
@@ -54,7 +55,7 @@ static void expect(const BronzeCoreKeymap* m,
     assert(bronzecore_key_indexed(&indexed, &index, 0, k) == consumed);
     assert(memcmp(&linear, &indexed, sizeof linear) == 0);
   }
-  assert(bronzecore_commit(&indexed, 0, out, 0) == strlen(expected));
+  assert(bc_tool_commit(&indexed, 0, out, 0) == strlen(expected));
   if (strcmp(out, expected))
     fprintf(stderr, "%s: got %s, expected %s\n", keys, out, expected);
   assert(strcmp(out, expected) == 0);

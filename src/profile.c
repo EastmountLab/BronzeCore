@@ -31,7 +31,8 @@ static size_t profile_size(size_t count) {
 }
 
 static BronzeCoreProfileResult profile_result(BronzeCoreProfileStatus status,
-                                              size_t bytes, size_t count) {
+                                              size_t bytes,
+                                              size_t count) {
   BronzeCoreProfileResult result;
   result.status = status;
   result.bytes = bytes;
@@ -40,7 +41,9 @@ static BronzeCoreProfileResult profile_result(BronzeCoreProfileStatus status,
 }
 
 BronzeCoreProfileResult bronzecore_profile_serialize(
-    BronzeCoreConfig cfg, const BronzeCoreKeymap* map, BronzeCoreU8* bytes,
+    BronzeCoreConfig cfg,
+    const BronzeCoreKeymap* map,
+    BronzeCoreU8* bytes,
     size_t capacity) {
   const BronzeCoreProfileResult invalid = {BRONZECORE_PROFILE_INVALID, 0, 0};
   size_t size, i;
@@ -67,8 +70,11 @@ BronzeCoreProfileResult bronzecore_profile_serialize(
 }
 
 BronzeCoreProfileResult bronzecore_profile_deserialize(
-    const BronzeCoreU8* bytes, size_t length, BronzeCoreConfig* config,
-    BronzeCoreRule* rules, size_t rule_capacity) {
+    const BronzeCoreU8* bytes,
+    size_t length,
+    BronzeCoreConfig* config,
+    BronzeCoreRule* rules,
+    size_t rule_capacity) {
   const BronzeCoreProfileResult invalid = {BRONZECORE_PROFILE_INVALID, 0, 0};
   BronzeCoreConfig cfg;
   size_t count, size, i;

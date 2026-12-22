@@ -7,8 +7,7 @@ generator: doxide
 
 **`struct BronzeCoreSegmentState`**
 
-Caller-owned zero-initialized run; snapshot via bronzecore_segment_keys
-or commit and clear via bronzecore_segment_flush.
+Caller-owned live segmentation state. Zero-initialize before use.
 
 
 ## Variables

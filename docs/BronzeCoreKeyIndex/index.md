@@ -7,10 +7,9 @@ generator: doxide
 
 **`struct BronzeCoreKeyIndex`**
 
-Optional shared ASCII index over an immutable keymap.
+ASCII trigger index for keymaps with at most 255 rules.
 
-Rules must be sorted, immutable and live as long as the index. Maps with
-more than 255 rules must use the unindexed API.
+The sorted rule array must remain immutable and alive.
 
 
 ## Variables
@@ -25,14 +24,13 @@ more than 255 rules must use the unindexed API.
 ### rules<a name="rules"></a>
 
 > **`const BronzeCoreRule* rules`**
-> 
+>
 > Rules borrowed from the keymap.
-> 
+>
 
 ### start<a name="start"></a>
 
-> **`uint8_t start[129]`**
-> 
+> **`BronzeCoreU8 start[129]`**
+>
 > Start offset per ASCII trigger.
-> 
-
+>

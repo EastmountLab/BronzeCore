@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "../tools/utf8-buffer.h"
 #include "bronzecore.h"
 #include "example_map.h"
 int main(void) {
@@ -16,7 +17,7 @@ int main(void) {
     const char* p;
     for (p = in[i]; *p; p++)
       assert(bronzecore_key(&s, &map, 0, *p));
-    bronzecore_render(&s, 0, out, 0);
+    bc_tool_render(&s, 0, out, 0);
     printf("%s -> %s\n", in[i], out);
     assert(!strcmp(out, expected[i]));
   }

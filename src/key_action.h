@@ -15,8 +15,18 @@ enum {
 #if (defined(__GNUC__) && __GNUC__ >= 4) || defined(__clang__)
 __attribute__((visibility("hidden")))
 #endif
-int bronzecore_key_action(BronzeCore* s, const BronzeCoreKeymap* map,
-                          const BronzeCoreKeyIndex* index, BronzeCoreConfig cfg,
+int bronzecore_key_action(BronzeCore* s,
+                          const BronzeCoreKeymap* map,
+                          const BronzeCoreKeyIndex* index,
+                          BronzeCoreConfig cfg,
                           unsigned key);
+
+#if (defined(__GNUC__) && __GNUC__ >= 4) || defined(__clang__)
+__attribute__((visibility("hidden")))
+#endif
+size_t bronzecore_render_text(const BronzeCore* s,
+                              BronzeCoreConfig cfg,
+                              char* out,
+                              int nfd);
 
 #endif

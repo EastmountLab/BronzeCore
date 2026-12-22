@@ -58,11 +58,11 @@ static BronzeCoreMergeResult collect(const BronzeCoreKeymap* maps,
 }
 
 BronzeCoreMergeResult bronzecore_merge_rules(const BronzeCoreKeymap* maps,
-                                            size_t map_count,
-                                            BronzeCoreRule* merged,
-                                            size_t merged_capacity,
-                                            BronzeCoreRule* conflicts,
-                                            size_t conflict_capacity) {
+                                             size_t map_count,
+                                             BronzeCoreRule* merged,
+                                             size_t merged_capacity,
+                                             BronzeCoreRule* conflicts,
+                                             size_t conflict_capacity) {
   BronzeCoreMergeResult invalid = {BRONZECORE_MERGE_INVALID, 0, 0};
   BronzeCoreMergeResult result;
   size_t m;

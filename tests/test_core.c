@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "../tools/utf8-buffer.h"
 #include "example_map.h"
 static void check(const char* keys,
                   const char* want,
@@ -12,9 +13,9 @@ static void check(const char* keys,
   for (; *keys; keys++)
     assert(bronzecore_key(&s, &map, flags, (unsigned char)*keys));
   if (commit)
-    bronzecore_commit(&s, flags, out, 0);
+    bc_tool_commit(&s, flags, out, 0);
   else
-    bronzecore_render(&s, flags, out, 0);
+    bc_tool_render(&s, flags, out, 0);
   assert(!strcmp(out, want));
 }
 int main(void) {

@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../tools/utf8-buffer.h"
 #include "bronzecore.h"
 
 enum { PRESETS = 3, COLUMNS = 4 };
@@ -9,9 +10,9 @@ enum { FOUND, NO_WITNESS, SEARCH_LIMIT, INVALID_WORD, STATUSES };
 static const char* const preset_names[PRESETS] = {"telex", "vni", "viqr"};
 static const BronzeCoreKeymap* const presets[PRESETS] = {
     &BRONZECORE_TELEX, &BRONZECORE_VNI, &BRONZECORE_VIQR};
-static const char* const critical[] = {
-    "chào", "đường", "tiếng", "việt", "quốc", "nghề", "yêu", "trường",
-    "nguyễn", "hừm", "ừm"};
+static const char* const critical[] = {"chào",   "đường", "tiếng", "việt",
+                                       "quốc",   "nghề",  "yêu",   "trường",
+                                       "nguyễn", "hừm",   "ừm"};
 
 typedef struct Replay {
   BronzeCore state;
@@ -27,8 +28,7 @@ static int read_file(const char* name, char** out, size_t* bytes) {
   char* data;
   if (!f)
     return 0;
-  if (fseek(f, 0, SEEK_END) || (len = ftell(f)) < 0 ||
-      fseek(f, 0, SEEK_SET)) {
+  if (fseek(f, 0, SEEK_END) || (len = ftell(f)) < 0 || fseek(f, 0, SEEK_SET)) {
     fclose(f);
     return 0;
   }
@@ -95,9 +95,13 @@ static int status_of(const char* style, BronzeCoreConfig* cfg) {
   return -1;
 }
 
-static int replay_one(const char* keys, const char* word, unsigned preset,
-                      const BronzeCoreKeyIndex* idx, BronzeCoreConfig cfg,
-                      int indexed, int nfd) {
+static int replay_one(const char* keys,
+                      const char* word,
+                      unsigned preset,
+                      const BronzeCoreKeyIndex* idx,
+                      BronzeCoreConfig cfg,
+                      int indexed,
+                      int nfd) {
   Replay r;
   char insert[BRONZECORE_OUTPUT_CAPACITY];
   char expected[BRONZECORE_OUTPUT_CAPACITY];
@@ -110,7 +114,7 @@ static int replay_one(const char* keys, const char* word, unsigned preset,
     BronzeCore imported;
     if (!bronzecore_import(&imported, cfg, word))
       return 0;
-    expected_len = bronzecore_render(&imported, cfg, expected, 1);
+    expected_len = bc_tool_render(&imported, cfg, expected, 1);
   } else {
     if (expected_len >= sizeof expected)
       return 0;
@@ -134,7 +138,7 @@ static int replay_one(const char* keys, const char* word, unsigned preset,
     memcpy(r.view + keep, insert, edit.insert_bytes);
     r.used = keep + edit.insert_bytes;
     r.view[r.used] = '\0';
-    if (bronzecore_render(&r.state, cfg, check, nfd) != r.used ||
+    if (bc_tool_render(&r.state, cfg, check, nfd) != r.used ||
         memcmp(check, r.view, r.used + 1)) {
       fprintf(stderr, "delta mismatch at key %lu (%s, %s)\n",
               (unsigned long)(p - (const unsigned char*)keys + 1),
@@ -143,7 +147,7 @@ static int replay_one(const char* keys, const char* word, unsigned preset,
     }
   }
   return r.used == expected_len && !memcmp(r.view, expected, r.used + 1) &&
-         bronzecore_commit(&r.state, cfg, check, nfd) == expected_len &&
+         bc_tool_commit(&r.state, cfg, check, nfd) == expected_len &&
          !memcmp(check, expected, expected_len + 1);
 }
 
@@ -155,7 +159,8 @@ static int is_critical(const char* word) {
   return 0;
 }
 
-static int run(const char* fixture_path, const char* dictionary_path,
+static int run(const char* fixture_path,
+               const char* dictionary_path,
                unsigned minimum) {
   char* dictionary = NULL;
   char* fixture = NULL;
@@ -180,11 +185,12 @@ static int run(const char* fixture_path, const char* dictionary_path,
     fprintf(stderr, "invalid or empty corpus dictionary\n");
     goto done;
   }
-  entries = (BronzeCoreDictionaryEntry*)malloc(loaded.required * sizeof *entries);
+  entries =
+      (BronzeCoreDictionaryEntry*)malloc(loaded.required * sizeof *entries);
   if (!entries)
     goto done;
-  loaded = bronzecore_dictionary_load(dictionary, bytes, entries,
-                                     loaded.required);
+  loaded =
+      bronzecore_dictionary_load(dictionary, bytes, entries, loaded.required);
   if (loaded.status != BRONZECORE_DICTIONARY_OK || !loaded.count)
     goto done;
   for (preset = 0; preset < PRESETS; ++preset)
@@ -209,16 +215,16 @@ static int run(const char* fixture_path, const char* dictionary_path,
       }
       status = status_of(fields[1], &cfg);
       if (status < 0 || (status == FOUND) != (fields[3][0] != '\0')) {
-        fprintf(stderr, "malformed witness: %s %s %s\n",
-                fields[0], fields[1], fields[2]);
+        fprintf(stderr, "malformed witness: %s %s %s\n", fields[0], fields[1],
+                fields[2]);
         goto done;
       }
       ++counts[preset][status];
       if (status != FOUND) {
         if (!is_critical(fields[2]))
           continue;
-        fprintf(stderr, "missing critical witness: %s %s (%s)\n",
-                fields[0], fields[2], fields[1]);
+        fprintf(stderr, "missing critical witness: %s %s (%s)\n", fields[0],
+                fields[2], fields[1]);
         goto done;
       }
       for (indexed = 0; indexed < 2; ++indexed)
@@ -239,8 +245,8 @@ static int run(const char* fixture_path, const char* dictionary_path,
   }
   ok = 1;
   for (preset = 0; preset < PRESETS; ++preset) {
-    double percent = 100.0 * (double)counts[preset][FOUND] /
-                     (double)loaded.count;
+    double percent =
+        100.0 * (double)counts[preset][FOUND] / (double)loaded.count;
     printf("%s: %lu/%lu (%.2f%%), none=%lu limit=%lu invalid=%lu\n",
            preset_names[preset], (unsigned long)counts[preset][FOUND],
            (unsigned long)loaded.count, percent,
@@ -248,8 +254,8 @@ static int run(const char* fixture_path, const char* dictionary_path,
            (unsigned long)counts[preset][SEARCH_LIMIT],
            (unsigned long)counts[preset][INVALID_WORD]);
     if (percent < minimum) {
-      fprintf(stderr, "%s below minimum coverage %u%%\n",
-              preset_names[preset], minimum);
+      fprintf(stderr, "%s below minimum coverage %u%%\n", preset_names[preset],
+              minimum);
       ok = 0;
     }
   }

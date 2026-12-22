@@ -2,22 +2,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../tools/utf8-buffer.h"
 #include "bronzecore.h"
 
-#define CHECK(expr)                                                     \
-  do {                                                                  \
-    if (!(expr)) {                                                      \
-      fprintf(stderr, "%d: %s failed\n", __LINE__, #expr);               \
-      exit(1);                                                          \
-    }                                                                   \
+#define CHECK(expr)                                        \
+  do {                                                     \
+    if (!(expr)) {                                         \
+      fprintf(stderr, "%d: %s failed\n", __LINE__, #expr); \
+      exit(1);                                             \
+    }                                                      \
   } while (0)
 
 int main(void) {
   static const BronzeCoreRule source[] = {
-      BRONZECORE_R('a', BRONZECORE_A, BRONZECORE_A_CIRC),
-      BRONZECORE_T('s', 1), BRONZECORE_T('s', 2)};
-  static const BronzeCoreU8 wire[] = {0x42, 0x43, 0x52, 0x50, 1, 0x24, 0x41, 3,
-                                 0, 0x61, 0x31, 0x73, 0x10, 0x73, 0x20};
+      BRONZECORE_R('a', BRONZECORE_A, BRONZECORE_A_CIRC), BRONZECORE_T('s', 1),
+      BRONZECORE_T('s', 2)};
+  static const BronzeCoreU8 wire[] = {0x42, 0x43, 0x52, 0x50, 1,
+                                      0x24, 0x41, 3,    0,    0x61,
+                                      0x31, 0x73, 0x10, 0x73, 0x20};
   const BronzeCoreKeymap map = {source, 3};
   const BronzeCoreConfig cfg = 0x4124, poison = 0xfefe;
   BronzeCoreConfig decoded = poison;
@@ -34,10 +36,12 @@ int main(void) {
   r = bronzecore_profile_serialize(cfg, &map, NULL, 0);
   CHECK(r.status == BRONZECORE_PROFILE_NO_SPACE && r.bytes == sizeof wire &&
         r.rule_count == 3);
-  CHECK(bronzecore_profile_serialize(cfg, &map, bytes, sizeof wire - 1).status ==
-        BRONZECORE_PROFILE_NO_SPACE);
-  CHECK(bronzecore_profile_serialize(0x8003, &map, bytes, sizeof bytes).status ==
-        BRONZECORE_PROFILE_INVALID);
+  CHECK(
+      bronzecore_profile_serialize(cfg, &map, bytes, sizeof wire - 1).status ==
+      BRONZECORE_PROFILE_NO_SPACE);
+  CHECK(
+      bronzecore_profile_serialize(0x8003, &map, bytes, sizeof bytes).status ==
+      BRONZECORE_PROFILE_INVALID);
   for (i = 0; i < sizeof bytes; ++i)
     CHECK(bytes[i] == 0xee);
   CHECK(bronzecore_profile_serialize(cfg, &map, bytes, sizeof bytes).status ==
@@ -77,13 +81,14 @@ int main(void) {
   CHECK(bronzecore_index(&index, &roundtrip));
   CHECK(bronzecore_key_indexed(&s, &index, 0, 'a'));
   CHECK(bronzecore_key_indexed(&s, &index, 0, 's'));
-  bronzecore_commit(&s, 0, text, 0);
+  bc_tool_commit(&s, 0, text, 0);
   CHECK(!strcmp(text, "á"));
 
   r = bronzecore_profile_serialize(0, &empty, bytes, sizeof bytes);
   CHECK(r.status == BRONZECORE_PROFILE_OK && !r.rule_count &&
         r.bytes == BRONZECORE_PROFILE_HEADER_SIZE);
-  CHECK(bronzecore_profile_deserialize(bytes, r.bytes, &decoded, NULL, 0).status ==
-        BRONZECORE_PROFILE_OK && decoded == 0);
+  CHECK(bronzecore_profile_deserialize(bytes, r.bytes, &decoded, NULL, 0)
+                .status == BRONZECORE_PROFILE_OK &&
+        decoded == 0);
   return 0;
 }

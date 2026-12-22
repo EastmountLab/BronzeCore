@@ -62,12 +62,14 @@ RULE_RETURN(t == 'p' || t == 't' || t == 'c' || t == two('c', 'h'));
 RULE_END();
 
 /* Vowel nucleus and final glide rules. */
-RULE_FUNCTION(int, nucleus, (BronzeCoreU32 o,
-              unsigned a,
-              unsigned b,
-              int tailed,
-              int medial,
-              int probe));
+RULE_FUNCTION(int,
+              nucleus,
+              (BronzeCoreU32 o,
+               unsigned a,
+               unsigned b,
+               int tailed,
+               int medial,
+               int probe));
 RULE_IF(b == 0);
 RULE_RETURN(vowel(a) && (tailed || probe || (!(a == AB || a == AC))));
 RULE_END();
@@ -85,7 +87,9 @@ RULE_END();
 RULE_RETURN((!medial) && (((a == U) && (b == OC)) || ((a == UH) && (b == OH))));
 RULE_END();
 
-RULE_FUNCTION(int, offglide, (int medial, unsigned a, unsigned b, unsigned off));
+RULE_FUNCTION(int,
+              offglide,
+              (int medial, unsigned a, unsigned b, unsigned off));
 RULE_IF(b == 0);
 RULE_IF(off == I);
 RULE_RETURN(a == A || a == O || a == OC || a == OH || a == U || a == UH);
@@ -108,13 +112,15 @@ RULE_RETURN((off == U) &&
 RULE_END();
 
 /* Combine vowel, glide and coda predicates. */
-RULE_FUNCTION(int, body, (BronzeCoreU32 o,
-              unsigned a,
-              unsigned b,
-              unsigned c,
-              unsigned t,
-              int medial,
-              int probe));
+RULE_FUNCTION(int,
+              body,
+              (BronzeCoreU32 o,
+               unsigned a,
+               unsigned b,
+               unsigned c,
+               unsigned t,
+               int medial,
+               int probe));
 RULE_IF(t != 0);
 RULE_IF((c != 0) || (!nucleus(o, a, b, 1, medial, probe)));
 RULE_RETURN(0);
@@ -156,15 +162,17 @@ RULE_RETURN((a == AC || a == EC || a == Y) ||
 RULE_END();
 
 /* Complete syllable and in-progress composition validation. */
-RULE_FUNCTION(int, grammar, (BronzeCoreU32 o,
-              unsigned a,
-              unsigned b,
-              unsigned c,
-              unsigned t,
-              unsigned tone,
-              int strict,
-              int probe,
-              int foreign_onset));
+RULE_FUNCTION(int,
+              grammar,
+              (BronzeCoreU32 o,
+               unsigned a,
+               unsigned b,
+               unsigned c,
+               unsigned t,
+               unsigned tone,
+               int strict,
+               int probe,
+               int foreign_onset));
 RULE_IF((!vowel(a)) || (!coda_allowed(t)));
 RULE_RETURN(0);
 RULE_END();

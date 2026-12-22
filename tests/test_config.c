@@ -2,13 +2,14 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "../tools/utf8-buffer.h"
 #include "example_map.h"
 static void check(BronzeCoreConfig cfg, const char* k, const char* w) {
   BronzeCore s = {0};
   char o[161];
   while (*k)
     assert(bronzecore_key(&s, &map, cfg, (unsigned char)*k++));
-  bronzecore_render(&s, cfg, o, 0);
+  bc_tool_render(&s, cfg, o, 0);
   assert(!strcmp(o, w));
 }
 int main(void) {

@@ -7,6 +7,7 @@ generator: doxide
 
 **`struct BronzeCoreProfileResult`**
 
+Profile status and exact byte and rule counts.
 
 
 ## Variables

@@ -227,3 +227,39 @@ build. File này không nằm trong source tree. Test corpus đọc đầu ra đ
 và phát lại từng chuỗi qua engine thường và engine indexed, với cả NFC
 lẫn NFD. Các token chưa tìm được chuỗi phím vẫn có dòng trạng thái
 riêng trong fixture, không bị bỏ qua im lặng.
+
+## Bảng mã đầu ra
+
+`bronzecore_render()` và `bronzecore_commit()` nhận `BronzeCoreEncoder` và
+buffer theo số byte. Kết quả không có BOM hay NUL kết thúc. Truyền encoder
+`NULL` để dùng UTF-8 NFC. `out = NULL, capacity = 0` dùng để lấy kích thước;
+`NO_SPACE` báo số byte cần. Khi lỗi, buffer đầu ra không đổi.
+
+- UTF-8, UTF-16 và UTF-32; hỗ trợ NFC/NFD và hai thứ tự byte cho UTF-16/32.
+- VIQR theo [RFC 1456](https://www.rfc-editor.org/rfc/rfc1456), VISCII và
+  [Windows-1258](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/CP1258.TXT).
+- TCVN3 (ABC), VNI Windows, VPS, BKHCM 1/2, Vietware Full/X. Đây là byte
+  của bảng mã cũ, không phải chuỗi UTF-8 giả lập mã font.
+- NCR thập phân/hex; C Unicode escape và C octal escape theo byte UTF-8.
+- `BRONZECORE_OUTPUT_CUSTOM` chuyển mỗi chữ từ ID, hoa/thường và thanh.
+  Dùng để gắn bảng mã khác mà không đưa phụ thuộc vào core.
+
+Dùng trực tiếp encoder const, ví dụ `&BRONZECORE_ENCODER_UTF8`. Với NFD,
+sao chép encoder Unicode rồi đặt bit options:
+
+```c
+BronzeCoreEncoder encoder = BRONZECORE_ENCODER_UTF8;
+BronzeCoreOutputResult result;
+encoder.options |= BRONZECORE_ENCODER_NFD;
+result = bronzecore_commit(&state, config, &encoder, out, capacity);
+```
+
+Các encoder chuẩn hóa NFC khi options bằng 0. Bảng mã cũ và custom
+không nhận bit NFD. API delta, macro và phân đoạn vẫn dùng UTF-8.
+
+TCVN3 và Vietware Full báo lỗi cho chữ hoa có thanh nếu chỉ có byte
+dùng chung với font thường. BKHCM 1 từ chối các ánh xạ mơ hồ đã biết,
+thay vì ghi thành ký tự khác. Tham chiếu: [VietUnicode](https://vietunicode.sourceforge.net/charset/),
+[bảng VNI](https://vietunicode.sourceforge.net/charset/vni.html) và byte
+đối chiếu từ [trình chuyển mã UniKey](https://www.unikey.org/source.html)
+cho BKHCM/Vietware. Core không link trình chuyển mã bên ngoài.

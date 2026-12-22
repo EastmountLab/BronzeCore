@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "../tools/utf8-buffer.h"
 #include "example_map.h"
 int main(void) {
   BronzeCoreKeyIndex idx;
@@ -20,7 +21,7 @@ int main(void) {
       const char* k;
       for (k = "qu5jj"; *k; ++k)
         assert(bronzecore_key_indexed(&s, &idx, cfg, *k));
-      bronzecore_render(&s, cfg, text, nfd);
+      bc_tool_render(&s, cfg, text, nfd);
       assert(!strcmp(text, "qu5jj"));
       e = bronzecore_edit_indexed(&s, &idx, cfg, 'u', out, nfd);
       assert(!e.boundary && e.delete_chars == 3 && !strcmp(out, "jju"));
@@ -31,7 +32,7 @@ int main(void) {
       s = empty;
       assert(bronzecore_import(&s, cfg, "ưonưon"));
       assert(bronzecore_key_indexed(&s, &idx, cfg, 'b'));
-      bronzecore_render(&s, cfg, text, 0);
+      bc_tool_render(&s, cfg, text, 0);
       assert(!strcmp(text, "ươnươnb"));
       s = empty;
       assert(bronzecore_import(&s, cfg, "ậ"));
@@ -47,7 +48,9 @@ int main(void) {
       "edge tests passed; BronzeCore=%lu Rule=%lu Config=%lu KeyIndex=%lu "
       "UndoLog=%lu History=%lu\n",
       (unsigned long)sizeof(BronzeCore), (unsigned long)sizeof(BronzeCoreRule),
-      (unsigned long)sizeof(BronzeCoreConfig), (unsigned long)sizeof(BronzeCoreKeyIndex),
-      (unsigned long)sizeof(BronzeCoreUndoLog), (unsigned long)sizeof(BronzeCoreHistory));
+      (unsigned long)sizeof(BronzeCoreConfig),
+      (unsigned long)sizeof(BronzeCoreKeyIndex),
+      (unsigned long)sizeof(BronzeCoreUndoLog),
+      (unsigned long)sizeof(BronzeCoreHistory));
   return 0;
 }

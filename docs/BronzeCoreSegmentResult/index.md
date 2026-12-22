@@ -7,6 +7,7 @@ generator: doxide
 
 **`struct BronzeCoreSegmentResult`**
 
+Segmentation status, output size and syllable count.
 
 
 ## Variables

@@ -7,6 +7,7 @@ generator: doxide
 
 **`struct BronzeCoreSegmentOptions`**
 
+Scoring and UTF-8 output options for segmentation.
 
 
 ## Variables

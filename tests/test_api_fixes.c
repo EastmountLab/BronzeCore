@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "../tools/utf8-buffer.h"
 #include "example_map.h"
 
 static BronzeCoreKeyIndex index_map;
@@ -102,7 +103,7 @@ static void test_literal(int indexed,
   assert(!e.boundary && e.delete_chars == 0 && !strcmp(out, "."));
   apply_to_app(app, prefix, unit, e, out);
   assert(!strcmp(app + prefix, dot) && bronzecore_valid(&s, cfg));
-  bronzecore_commit(&s, cfg, out, nfd);
+  bc_tool_commit(&s, cfg, out, nfd);
   assert(!strcmp(out, dot));
   apply_to_app(app, prefix, unit,
                edit_key(&s, indexed, cfg, BRONZECORE_ESCAPE('!'), out, nfd),
@@ -183,13 +184,11 @@ int main(void) {
   unsigned unit, restore, bk;
   assert(bronzecore_index(&index_map, &map));
   for (indexed = 0; indexed <= 1; ++indexed)
-    for (unit = BRONZECORE_SCALAR; unit <= BRONZECORE_DELTA_GRAPHEME;
-         ++unit)
+    for (unit = BRONZECORE_SCALAR; unit <= BRONZECORE_DELTA_GRAPHEME; ++unit)
       for (nfd = 0; nfd <= 1; ++nfd) {
-        for (restore = BRONZECORE_RESTORE_OFF;
-             restore <= BRONZECORE_IMMEDIATE; ++restore)
-          for (bk = BRONZECORE_KEYSTROKE; bk <= BRONZECORE_GRAPHEME;
-               ++bk)
+        for (restore = BRONZECORE_RESTORE_OFF; restore <= BRONZECORE_IMMEDIATE;
+             ++restore)
+          for (bk = BRONZECORE_KEYSTROKE; bk <= BRONZECORE_GRAPHEME; ++bk)
             test_literal(indexed, unit, nfd, restore, bk);
         test_surround(indexed, unit, nfd);
       }

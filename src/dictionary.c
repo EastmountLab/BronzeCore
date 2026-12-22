@@ -28,10 +28,8 @@ static int word_valid(const char* word, size_t bytes) {
     if (bytes - i < rest)
       return 0;
     second = (unsigned char)word[i];
-    if ((lead == 0xe0 && second < 0xa0) ||
-        (lead == 0xed && second > 0x9f) ||
-        (lead == 0xf0 && second < 0x90) ||
-        (lead == 0xf4 && second > 0x8f))
+    if ((lead == 0xe0 && second < 0xa0) || (lead == 0xed && second > 0x9f) ||
+        (lead == 0xf0 && second < 0x90) || (lead == 0xf4 && second > 0x8f))
       return 0;
     do {
       if (((unsigned char)word[i++] & 0xc0) != 0x80)
@@ -41,7 +39,8 @@ static int word_valid(const char* word, size_t bytes) {
   return 1;
 }
 
-static int compare(const BronzeCoreDictionaryEntry* a, const char* word,
+static int compare(const BronzeCoreDictionaryEntry* a,
+                   const char* word,
                    size_t bytes) {
   size_t common = a->bytes < bytes ? a->bytes : bytes;
   int cmp = bronze_memcmp(a->word, word, common);
@@ -69,9 +68,11 @@ int bronzecore_dictionary_valid(const BronzeCoreDictionary* dictionary) {
 }
 
 unsigned bronzecore_dictionary_find(const BronzeCoreDictionary* dictionary,
-                                     const char* nfc, size_t bytes) {
+                                    const char* nfc,
+                                    size_t bytes) {
   size_t lo = 0, hi;
-  if (!dictionary || !dictionary->entries || !nfc || !bytes || bytes > BRONZECORE_U16_MAX)
+  if (!dictionary || !dictionary->entries || !nfc || !bytes ||
+      bytes > BRONZECORE_U16_MAX)
     return 0;
   hi = dictionary->count;
   while (lo < hi) {
@@ -94,10 +95,13 @@ static void swap(BronzeCoreDictionaryEntry* a, BronzeCoreDictionaryEntry* b) {
   *b = tmp;
 }
 
-static void sift(BronzeCoreDictionaryEntry* entries, size_t count, size_t root) {
+static void sift(BronzeCoreDictionaryEntry* entries,
+                 size_t count,
+                 size_t root) {
   while (root < count / 2) {
     size_t child = 2 * root + 1;
-    if (child + 1 < count && entry_compare(entries + child, entries + child + 1) < 0)
+    if (child + 1 < count &&
+        entry_compare(entries + child, entries + child + 1) < 0)
       ++child;
     if (entry_compare(entries + root, entries + child) >= 0)
       break;
@@ -106,7 +110,9 @@ static void sift(BronzeCoreDictionaryEntry* entries, size_t count, size_t root) 
   }
 }
 
-static size_t next(const char* text, size_t bytes, size_t* offset,
+static size_t next(const char* text,
+                   size_t bytes,
+                   size_t* offset,
                    const char** word) {
   size_t i = *offset, begin;
   while (i < bytes && white((unsigned char)text[i]))
@@ -122,7 +128,9 @@ static size_t next(const char* text, size_t bytes, size_t* offset,
 }
 
 BronzeCoreDictionaryResult bronzecore_dictionary_load(
-    const char* text, size_t bytes, BronzeCoreDictionaryEntry* entries,
+    const char* text,
+    size_t bytes,
+    BronzeCoreDictionaryEntry* entries,
     size_t capacity) {
   BronzeCoreDictionaryResult invalid = {BRONZECORE_DICTIONARY_INVALID, 0, 0};
   BronzeCoreDictionaryResult result = {BRONZECORE_DICTIONARY_OK, 0, 0};

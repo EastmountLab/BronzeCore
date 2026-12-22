@@ -7,6 +7,7 @@ generator: doxide
 
 **`struct BronzeCoreDictionaryResult`**
 
+Dictionary parsing status and entry counts.
 
 
 ## Variables

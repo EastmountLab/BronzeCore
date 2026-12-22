@@ -82,19 +82,27 @@ UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 
 int main(void) {
     BronzeCore state = {0}, empty = {0};
+    BronzeCoreOutputResult word;
     char text[BRONZECORE_OUTPUT_CAPACITY];
     const char *p;
 
     for (p = "xin chaof thees gioiws"; *p; ++p) {
         if (!bronzecore_key(&state, &BRONZECORE_TELEX, 0, (unsigned char)*p)) {
-            bronzecore_commit(&state, 0, text, 0);
-            fputs(text, stdout);
+            word = bronzecore_commit(&state, 0, &BRONZECORE_ENCODER_UTF8,
+                                     text, sizeof text);
+            if (word.status != BRONZECORE_OUTPUT_OK)
+                return 1;
+            fwrite(text, 1, word.bytes, stdout);
             putchar(*p);
             state = empty;
         }
     }
-    bronzecore_commit(&state, 0, text, 0);
-    puts(text); /* xin chào thế giới */
+    word = bronzecore_commit(&state, 0, &BRONZECORE_ENCODER_UTF8,
+                             text, sizeof text);
+    if (word.status != BRONZECORE_OUTPUT_OK)
+        return 1;
+    fwrite(text, 1, word.bytes, stdout);
+    putchar('\n'); /* xin chào thế giới */
     return 0;
 }
 ```

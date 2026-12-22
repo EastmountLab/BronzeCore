@@ -1,14 +1,11 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
 #include "keygen_search.h"
 #include <string.h>
+#include "utf8-buffer.h"
 
 #define WORK_LIMIT 250000UL
 
-enum {
-  KINDS = 15,
-  BASE_D = 14,
-  CACHE_SIZE = 512
-};
+enum { KINDS = 15, BASE_D = 14, CACHE_SIZE = 512 };
 
 typedef struct Visit {
   BronzeCoreU8 epoch, n, tone, pending, pos, previous, undo, steps;
@@ -47,20 +44,34 @@ static unsigned upper(unsigned c) {
 static unsigned base_key(unsigned c) {
   unsigned k = kind(c), key;
   switch (k) {
-    case BRONZECORE_A: case BRONZECORE_A_BREVE: case BRONZECORE_A_CIRC:
-      key = 'a'; break;
-    case BRONZECORE_E: case BRONZECORE_E_CIRC:
-      key = 'e'; break;
+    case BRONZECORE_A:
+    case BRONZECORE_A_BREVE:
+    case BRONZECORE_A_CIRC:
+      key = 'a';
+      break;
+    case BRONZECORE_E:
+    case BRONZECORE_E_CIRC:
+      key = 'e';
+      break;
     case BRONZECORE_I:
-      key = 'i'; break;
-    case BRONZECORE_O: case BRONZECORE_O_CIRC: case BRONZECORE_O_HORN:
-      key = 'o'; break;
-    case BRONZECORE_U: case BRONZECORE_U_HORN:
-      key = 'u'; break;
+      key = 'i';
+      break;
+    case BRONZECORE_O:
+    case BRONZECORE_O_CIRC:
+    case BRONZECORE_O_HORN:
+      key = 'o';
+      break;
+    case BRONZECORE_U:
+    case BRONZECORE_U_HORN:
+      key = 'u';
+      break;
     case BRONZECORE_Y:
-      key = 'y'; break;
-    case BRONZECORE_D_STROKE: case BASE_D:
-      key = 'd'; break;
+      key = 'y';
+      break;
+    case BRONZECORE_D_STROKE:
+    case BASE_D:
+      key = 'd';
+      break;
     default:
       return c;
   }
@@ -76,8 +87,8 @@ static void edge(Search* x, unsigned from, unsigned to, int undo) {
 static int build_plan(Search* x) {
   unsigned i, j, k, previous = 0;
   size_t r;
-  int undo = BRONZECORE_GET(x->cfg, BRONZECORE_UNDO_SHIFT, 3) !=
-             BRONZECORE_UNDO_OFF;
+  int undo =
+      BRONZECORE_GET(x->cfg, BRONZECORE_UNDO_SHIFT, 3) != BRONZECORE_UNDO_OFF;
   if (!x->map || (x->map->count && !x->map->rules))
     return 0;
   for (i = 0; i < KINDS; ++i)
@@ -142,7 +153,7 @@ static int target_nfd(const char* word, BronzeCoreConfig cfg, char* target) {
     one[len] = 0;
     if (!bronzecore_import(&letter_state, cfg, one) || letter_state.n != 1)
       return 0;
-    added = bronzecore_render(&letter_state, cfg, result, 1);
+    added = bc_tool_render(&letter_state, cfg, result, 1);
     if (added >= BRONZECORE_OUTPUT_CAPACITY - used)
       return 0;
     bronze_memcpy(target + used, result, added);
@@ -154,7 +165,7 @@ static int target_nfd(const char* word, BronzeCoreConfig cfg, char* target) {
 
 static int equivalent(const Search* x, const BronzeCore* state) {
   char actual[BRONZECORE_OUTPUT_CAPACITY];
-  bronzecore_commit(state, x->cfg, actual, 1);
+  bc_tool_commit(state, x->cfg, actual, 1);
   return strcmp(actual, x->target) == 0;
 }
 
@@ -198,8 +209,10 @@ static int seen(Search* x, const BronzeCore* s, unsigned left) {
   return 0;
 }
 
-static void candidate(BronzeCoreU8* keys, unsigned* count,
-                      BronzeCoreU8 used[128], unsigned key) {
+static void candidate(BronzeCoreU8* keys,
+                      unsigned* count,
+                      BronzeCoreU8 used[128],
+                      unsigned key) {
   if (key < 128 && !used[key]) {
     used[key] = 1;
     keys[(*count)++] = (BronzeCoreU8)key;
@@ -209,7 +222,7 @@ static void candidate(BronzeCoreU8* keys, unsigned* count,
 static int search(Search* x, const BronzeCore* s, unsigned left) {
   static const char fallback_base[] = "adeiouy";
   static const BronzeCoreU8 fallback_ids[] = {
-      BRONZECORE_A, BASE_D, BRONZECORE_E, BRONZECORE_I,
+      BRONZECORE_A, BASE_D,       BRONZECORE_E, BRONZECORE_I,
       BRONZECORE_O, BRONZECORE_U, BRONZECORE_Y};
   BronzeCoreU8 keys[128], used[128] = {0};
   unsigned i, count = 0, missing = x->wanted.n - s->n;
@@ -273,7 +286,7 @@ int bronze_keygen(const BronzeCoreKeymap* map,
   if (!bronzecore_import(&x.wanted, cfg, target) ||
       !target_nfd(target, cfg, x.target) || !build_plan(&x))
     return BRONZE_KEYGEN_INVALID;
-  bronzecore_render(&x.wanted, cfg, canonical, 1);
+  bc_tool_render(&x.wanted, cfg, canonical, 1);
   if (strcmp(canonical, x.target))
     return BRONZE_KEYGEN_NONE;
   /* Literal text, including words restored by spelling policy, is already

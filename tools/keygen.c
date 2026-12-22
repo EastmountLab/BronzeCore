@@ -57,8 +57,10 @@ static int read_file(const char* path, char** data, size_t* size) {
   return 1;
 }
 
-static int load_profile(const char* path, BronzeCoreKeymap* map,
-                        BronzeCoreRule** owned, BronzeCoreConfig* cfg) {
+static int load_profile(const char* path,
+                        BronzeCoreKeymap* map,
+                        BronzeCoreRule** owned,
+                        BronzeCoreConfig* cfg) {
   char* data;
   size_t bytes;
   BronzeCoreProfileResult p;
@@ -79,7 +81,8 @@ static int load_profile(const char* path, BronzeCoreKeymap* map,
       free(data);
       return 0;
     }
-    p = bronzecore_profile_deserialize(serialized, bytes, cfg, *owned, p.rule_count);
+    p = bronzecore_profile_deserialize(serialized, bytes, cfg, *owned,
+                                       p.rule_count);
   }
   free(data);
   if (p.status != BRONZECORE_PROFILE_OK) {
@@ -156,7 +159,8 @@ static int generate_corpus(const char* input, const char* output) {
           if (first == BRONZE_KEYGEN_LIMIT || second == BRONZE_KEYGEN_LIMIT) {
             style = "limit";
             ++capped[p];
-          } else if (first != BRONZE_KEYGEN_INVALID && second != BRONZE_KEYGEN_INVALID) {
+          } else if (first != BRONZE_KEYGEN_INVALID &&
+                     second != BRONZE_KEYGEN_INVALID) {
             style = "none";
           }
         }
@@ -176,9 +180,9 @@ static int generate_corpus(const char* input, const char* output) {
   } else {
     int p;
     for (p = 0; p < PRESET_COUNT; ++p)
-      fprintf(stderr, "%s: %lu/%lu verified; %lu search limits\n", preset_names[p],
-              (unsigned long)found[p], (unsigned long)dict.count,
-              (unsigned long)capped[p]);
+      fprintf(stderr, "%s: %lu/%lu verified; %lu search limits\n",
+              preset_names[p], (unsigned long)found[p],
+              (unsigned long)dict.count, (unsigned long)capped[p]);
   }
   free(entries);
   free(data);
@@ -186,9 +190,11 @@ static int generate_corpus(const char* input, const char* output) {
 }
 
 static int usage(const char* program) {
-  fprintf(stderr,
-          "usage: %s [--keymap telex|vni|viqr | --profile FILE] [--modern] WORD\n"
-          "       %s --corpus DICTIONARY OUTPUT.tsv\n", program, program);
+  fprintf(
+      stderr,
+      "usage: %s [--keymap telex|vni|viqr | --profile FILE] [--modern] WORD\n"
+      "       %s --corpus DICTIONARY OUTPUT.tsv\n",
+      program, program);
   return 2;
 }
 
@@ -212,7 +218,8 @@ int main(int argc, char** argv) {
       if (id < 0)
         return usage(argv[0]);
       chosen = 1;
-    } else if (!strcmp(arg, "--profile") && i + 1 < argc && !profile && !chosen) {
+    } else if (!strcmp(arg, "--profile") && i + 1 < argc && !profile &&
+               !chosen) {
       profile = argv[++i];
     } else if (!strcmp(arg, "--modern")) {
       use_modern = 1;
@@ -239,8 +246,8 @@ int main(int argc, char** argv) {
   if (status == BRONZE_KEYGEN_FOUND)
     return puts(keys) == EOF ? 1 : 0;
   fprintf(stderr, "keygen: %s: %s\n", word,
-          status == BRONZE_KEYGEN_LIMIT ? "search limit reached" :
-          status == BRONZE_KEYGEN_INVALID ? "unsupported input or keymap" :
-                                               "no verified sequence found");
+          status == BRONZE_KEYGEN_LIMIT     ? "search limit reached"
+          : status == BRONZE_KEYGEN_INVALID ? "unsupported input or keymap"
+                                            : "no verified sequence found");
   return 1;
 }

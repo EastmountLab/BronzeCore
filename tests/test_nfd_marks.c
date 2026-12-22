@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
 #include <assert.h>
 #include <string.h>
+#include "../tools/utf8-buffer.h"
 #include "bronzecore.h"
 
 #define CIRC "\xcc\x82"
@@ -43,10 +44,10 @@ int main(void) {
     BronzeCore s = {0}, t = {0};
     char text[BRONZECORE_OUTPUT_CAPACITY];
     assert(bronzecore_import(&s, 0, forms[i].nfc));
-    assert(bronzecore_render(&s, 0, text, 1) == strlen(forms[i].nfd));
+    assert(bc_tool_render(&s, 0, text, 1) == strlen(forms[i].nfd));
     assert(strcmp(text, forms[i].nfd) == 0);
     assert(bronzecore_import(&t, 0, text));
-    assert(bronzecore_render(&t, 0, text, 0) == strlen(forms[i].nfc));
+    assert(bc_tool_render(&t, 0, text, 0) == strlen(forms[i].nfc));
     assert(strcmp(text, forms[i].nfc) == 0);
   }
   {

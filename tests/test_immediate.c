@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
+#include "../tools/utf8-buffer.h"
 #define main example_main
 #include "example.c"
 #undef main
@@ -12,16 +13,16 @@ int main(void) {
   const char* k = "Windows";
   while (*k)
     assert(bronzecore_key(&s, &map, c, *k++));
-  bronzecore_render(&s, c, o, 0);
+  bc_tool_render(&s, c, o, 0);
   assert(!strcmp(o, "Windows"));
   assert(bronzecore_key(&s, &map, c, 8));
-  bronzecore_render(&s, c, o, 0);
+  bc_tool_render(&s, c, o, 0);
   assert(!strcmp(o, "Window"));
   s = empty;
   k = "bat";
   while (*k)
     assert(bronzecore_key(&s, &map, c, *k++));
-  bronzecore_render(&s, c, o, 0);
+  bc_tool_render(&s, c, o, 0);
   assert(!strcmp(o, "bat"));
   e = bronzecore_edit(&s, &map, c, 's', o, 0);
   assert(!e.boundary && e.delete_chars == 2 && !strcmp(o, "át"));

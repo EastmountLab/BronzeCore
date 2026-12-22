@@ -35,7 +35,7 @@ pc.generate(bronzecore_lib, name : 'BronzeCore', filebase : 'bronzecore', subdir
 
 core_tests = ['example', 'test_api_fixes', 'test_audit', 'test_complete', 'test_config',
               'test_core', 'test_grammar', 'test_edge', 'test_edit', 'test_extra',
-              'test_immediate', 'test_spell', 'test_keymap_policy', 'test_nfd_marks', 'test_rules', 'test_free_mark', 'test_foreign_onset', 'test_lexicon', 'test_profile', 'test_segment', 'test_dictionary']
+              'test_immediate', 'test_spell', 'test_keymap_policy', 'test_nfd_marks', 'test_rules', 'test_free_mark', 'test_foreign_onset', 'test_lexicon', 'test_profile', 'test_segment', 'test_dictionary', 'test_output']
 foreach name : core_tests
   exe = executable('c-' + name, 'tests/' + name + '.c',
     dependencies : bronzecore_dep, override_options : ['b_ndebug=false'])
@@ -97,7 +97,7 @@ if get_option('wasm')
     input : wasm_sources,
     output : 'bronzecore.wasm',
     depends : grammar_header,
-    depend_files : files('include/bronzecore.h', 'src/key_action.h'),
+    depend_files : files('include/bronzecore.h', 'src/key_action.h', 'tools/utf8-buffer.h'),
     command : [wasm_cc, '--target=wasm32-unknown-unknown', '-std=c89',
       '-pedantic-errors', '-Wall', '-Wextra', '-Werror', '-Wstrict-prototypes',
       '-Wold-style-definition', '-O3', '-ffreestanding', '-fno-builtin',

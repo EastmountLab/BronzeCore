@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
+#include "../tools/utf8-buffer.h"
 /* One composition per instance. All buffers have fixed size; the native
  * library is unchanged. Only the wasm adapter owns mutable static storage. */
 #include "bronzecore.h"
@@ -8,7 +9,8 @@ static BronzeCore state;
 static BronzeCoreConfig config;
 static BronzeCoreRule rules[MAX_RULES], staged[MAX_RULES];
 static BronzeCoreKeymap map = {
-    bronzecore_telex_rules, sizeof bronzecore_telex_rules / sizeof bronzecore_telex_rules[0]};
+    bronzecore_telex_rules,
+    sizeof bronzecore_telex_rules / sizeof bronzecore_telex_rules[0]};
 static BronzeCoreKeyIndex index;
 static char output[BRONZECORE_OUTPUT_CAPACITY];
 static BronzeCoreU8 profile[PROFILE_CAPACITY];
@@ -38,27 +40,40 @@ int bc_preset(unsigned preset) {
     presets[0] = BRONZECORE_TELEX;
     presets[1] = BRONZECORE_VNI;
     presets[2] = BRONZECORE_VIQR;
-    result = bronzecore_merge_rules(
-        presets, sizeof presets / sizeof presets[0], staged, MAX_RULES, NULL, 0);
+    result = bronzecore_merge_rules(presets, sizeof presets / sizeof presets[0],
+                                    staged, MAX_RULES, NULL, 0);
     if (result.status != BRONZECORE_MERGE_OK || result.conflict_count)
       return 0;
     activate(result.merged_count);
     return 1;
   }
   switch (preset) {
-    case 0: from = &BRONZECORE_TELEX; break;
-    case 1: from = &BRONZECORE_VNI; break;
-    case 2: from = &BRONZECORE_VIQR; break;
-    default: return 0;
+    case 0:
+      from = &BRONZECORE_TELEX;
+      break;
+    case 1:
+      from = &BRONZECORE_VNI;
+      break;
+    case 2:
+      from = &BRONZECORE_VIQR;
+      break;
+    default:
+      return 0;
   }
   bronze_memcpy(staged, from->rules, from->count * sizeof *staged);
   activate(from->count);
   return 1;
 }
 
-const BronzeCoreRule* bc_rules_ptr(void) { return map.rules; }
-BronzeCoreRule* bc_rules_staging_ptr(void) { return staged; }
-size_t bc_rules_count(void) { return map.count; }
+const BronzeCoreRule* bc_rules_ptr(void) {
+  return map.rules;
+}
+BronzeCoreRule* bc_rules_staging_ptr(void) {
+  return staged;
+}
+size_t bc_rules_count(void) {
+  return map.count;
+}
 
 int bc_set_rules(size_t count) {
   BronzeCoreKeymap candidate;
@@ -75,7 +90,9 @@ int bc_set_rules(size_t count) {
   return 1;
 }
 
-unsigned bc_config(void) { return config; }
+unsigned bc_config(void) {
+  return config;
+}
 
 int bc_set_config(unsigned value) {
   if (value > BRONZECORE_U16_MAX ||
@@ -109,18 +126,24 @@ int bc_edit(unsigned key, int nfd) {
   return delta.boundary;
 }
 
-size_t bc_delete_chars(void) { return delete_chars; }
-const char* bc_output_ptr(void) { return output; }
-size_t bc_output_bytes(void) { return output_bytes; }
+size_t bc_delete_chars(void) {
+  return delete_chars;
+}
+const char* bc_output_ptr(void) {
+  return output;
+}
+size_t bc_output_bytes(void) {
+  return output_bytes;
+}
 
 size_t bc_render(int nfd) {
-  output_bytes = bronzecore_render(&state, config, output, nfd);
+  output_bytes = bc_tool_render(&state, config, output, nfd);
   delete_chars = 0;
   return output_bytes;
 }
 
 size_t bc_commit(int nfd) {
-  output_bytes = bronzecore_commit(&state, config, output, nfd);
+  output_bytes = bc_tool_commit(&state, config, output, nfd);
   delete_chars = 0;
   return output_bytes;
 }
@@ -131,11 +154,13 @@ size_t bc_raw(void) {
   return output_bytes;
 }
 
-BronzeCoreU8* bc_profile_ptr(void) { return profile; }
+BronzeCoreU8* bc_profile_ptr(void) {
+  return profile;
+}
 
 size_t bc_profile_serialize(void) {
-  BronzeCoreProfileResult result = bronzecore_profile_serialize(
-      config, &map, profile, sizeof profile);
+  BronzeCoreProfileResult result =
+      bronzecore_profile_serialize(config, &map, profile, sizeof profile);
   return result.status == BRONZECORE_PROFILE_OK ? result.bytes : 0;
 }
 
@@ -144,7 +169,8 @@ int bc_profile_deserialize(size_t bytes) {
   BronzeCoreProfileResult result;
   if (bytes > sizeof profile)
     return 0;
-  result = bronzecore_profile_deserialize(profile, bytes, &next, staged, MAX_RULES);
+  result =
+      bronzecore_profile_deserialize(profile, bytes, &next, staged, MAX_RULES);
   if (result.status != BRONZECORE_PROFILE_OK)
     return 0;
   config = next;

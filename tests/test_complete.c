@@ -2,10 +2,11 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "../tools/utf8-buffer.h"
 #include "example_map.h"
 static void eq(BronzeCore* s, BronzeCoreConfig c, const char* w) {
   char o[161];
-  bronzecore_render(s, c, o, 0);
+  bc_tool_render(s, c, o, 0);
   assert(!strcmp(o, w));
 }
 int main(void) {

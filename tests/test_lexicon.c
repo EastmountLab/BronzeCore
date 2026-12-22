@@ -2,14 +2,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../tools/utf8-buffer.h"
 #include "bronzecore.h"
 
-#define CHECK(expr)                                                     \
-  do {                                                                  \
-    if (!(expr)) {                                                      \
-      fprintf(stderr, "%d: %s failed\n", __LINE__, #expr);               \
-      exit(1);                                                          \
-    }                                                                   \
+#define CHECK(expr)                                        \
+  do {                                                     \
+    if (!(expr)) {                                         \
+      fprintf(stderr, "%d: %s failed\n", __LINE__, #expr); \
+      exit(1);                                             \
+    }                                                      \
   } while (0)
 
 static BronzeCore feed(const char* keys, BronzeCoreConfig cfg) {
@@ -26,7 +27,10 @@ int main(void) {
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   static const BronzeCoreMacro macros[] = {
       {"chaof", "Hi!", NULL, BRONZECORE_MACRO_AUTO | BRONZECORE_MACRO_RAW},
-      {"dc", "được", "đu\xCC\x9B" "o\xCC\x9B\xCC\xA3" "c",
+      {"dc", "được",
+       "đu\xCC\x9B"
+       "o\xCC\x9B\xCC\xA3"
+       "c",
        BRONZECORE_MACRO_EXPLICIT},
       {"drop", "", NULL, BRONZECORE_MACRO_AUTO},
       {"td", long_text, NULL, BRONZECORE_MACRO_AUTO}};
@@ -48,7 +52,7 @@ int main(void) {
   size_t i;
   CHECK(!bronzecore_valid(&s, strict));
   CHECK(bronzecore_valid_lexicon(&s, strict, &lexicon));
-  bronzecore_commit(&s, strict, scratch, 0);
+  bc_tool_commit(&s, strict, scratch, 0);
   CHECK(strcmp(scratch, "huwmf") == 0);
   text = bronzecore_commit_lexicon(&s, strict, &lexicon, scratch, 0);
   CHECK(!text.expanded && strcmp(text.text, "hừm") == 0);
@@ -62,17 +66,19 @@ int main(void) {
 
   s = feed("td", 0);
   snapshot = s;
-  e =
-      bronzecore_edit_lexicon(&s, &BRONZECORE_TELEX, 0, ' ', &lexicon, scratch, 0);
+  e = bronzecore_edit_lexicon(&s, &BRONZECORE_TELEX, 0, ' ', &lexicon, scratch,
+                              0);
   CHECK(e.delta.boundary && !e.consumed && e.expanded &&
-        e.delta.delete_chars == 2 && e.delta.insert_bytes == sizeof long_text - 1 &&
-        e.text == long_text && memcmp(&s, &snapshot, sizeof s) == 0);
+        e.delta.delete_chars == 2 &&
+        e.delta.insert_bytes == sizeof long_text - 1 && e.text == long_text &&
+        memcmp(&s, &snapshot, sizeof s) == 0);
   s = feed("chaof", 0);
   e = bronzecore_edit_lexicon(&s, &BRONZECORE_TELEX, grapheme, '.', &lexicon,
                               scratch, 1);
   CHECK(e.delta.boundary && e.delta.delete_chars == 4 && e.expanded &&
         strcmp(e.text, "Hi!") == 0);
-  e = bronzecore_edit_lexicon(&s, &BRONZECORE_TELEX, 0, ' ', &lexicon, scratch, 1);
+  e = bronzecore_edit_lexicon(&s, &BRONZECORE_TELEX, 0, ' ', &lexicon, scratch,
+                              1);
   CHECK(e.delta.delete_chars == 5 && e.delta.insert_bytes == 3);
   e = bronzecore_edit_lexicon(&s, &BRONZECORE_TELEX, bytes, ' ', &lexicon,
                               scratch, 1);
@@ -84,18 +90,20 @@ int main(void) {
   CHECK(bronzecore_index(&index, &BRONZECORE_TELEX));
   s = feed("dc", 0);
   e = bronzecore_edit_lexicon_indexed(&s, &index, 0, ' ', &lexicon, scratch, 0);
-  CHECK(!e.expanded && e.delta.boundary && !e.consumed && !e.delta.insert_bytes);
+  CHECK(!e.expanded && e.delta.boundary && !e.consumed &&
+        !e.delta.insert_bytes);
   e = bronzecore_edit_lexicon_indexed(&s, &index, 0, BRONZECORE_MACRO_TRIGGER,
                                       &lexicon, scratch, 1);
   CHECK(e.expanded && e.delta.boundary && e.consumed &&
         e.delta.delete_chars == 2 && e.text == macros[1].nfd);
   s = feed("abc", 0);
-  e = bronzecore_edit_lexicon(&s, &BRONZECORE_TELEX, 0, BRONZECORE_MACRO_TRIGGER,
-                              &lexicon, scratch, 0);
+  e = bronzecore_edit_lexicon(&s, &BRONZECORE_TELEX, 0,
+                              BRONZECORE_MACRO_TRIGGER, &lexicon, scratch, 0);
   CHECK(!e.expanded && !e.delta.boundary && !e.consumed);
 
   s = feed("drop", 0);
-  e = bronzecore_edit_lexicon(&s, &BRONZECORE_TELEX, 0, ' ', &lexicon, scratch, 0);
+  e = bronzecore_edit_lexicon(&s, &BRONZECORE_TELEX, 0, ' ', &lexicon, scratch,
+                              0);
   CHECK(e.expanded && e.delta.boundary && e.delta.delete_chars == 4 &&
         e.delta.insert_bytes == 0);
   s = feed("huwms", strict);
@@ -107,10 +115,11 @@ int main(void) {
     s = feed("td", 0);
     snapshot = s;
     e = bronzecore_edit_lexicon(&s, &BRONZECORE_TELEX, 0, separators[i],
-                               &lexicon, scratch, 0);
+                                &lexicon, scratch, 0);
     CHECK(e.expanded && e.delta.boundary && !e.consumed &&
-          e.delta.delete_chars == 2 && e.delta.insert_bytes == sizeof long_text - 1 &&
-          e.text == long_text && memcmp(&s, &snapshot, sizeof s) == 0);
+          e.delta.delete_chars == 2 &&
+          e.delta.insert_bytes == sizeof long_text - 1 && e.text == long_text &&
+          memcmp(&s, &snapshot, sizeof s) == 0);
   }
   return 0;
 }

@@ -1,14 +1,17 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
 #include "key_action.h"
 
+/** Score and next boundary of a candidate segmentation path. */
 typedef struct SegmentPath {
   BronzeCoreU32 weight;
   BronzeCoreU16 next, parts, covered, unresolved, marks;
   BronzeCoreU8 undos, tied;
 } SegmentPath;
 
-static int segment_feed(BronzeCore* state, const BronzeCoreKeymap* map,
-                        const BronzeCoreKeyIndex* index, BronzeCoreConfig cfg,
+static int segment_feed(BronzeCore* state,
+                        const BronzeCoreKeymap* map,
+                        const BronzeCoreKeyIndex* index,
+                        BronzeCoreConfig cfg,
                         unsigned key) {
   return index ? bronzecore_key_indexed(state, index, cfg, key)
                : bronzecore_key(state, map, cfg, key);
@@ -20,8 +23,7 @@ static int segment_cmp(const SegmentPath* a, const SegmentPath* b) {
   /* Live candidates score consumed mark keystrokes before lexical coverage. */
   if (a->marks != b->marks)
     return a->marks > b->marks ? 1 : -1;
-  /* A literal undo and a newly applied mark can consume equally many keys.
-     Keep the actual undo ahead of dictionary coverage and open tails. */
+  /* Literal undo ranks before dictionary coverage and open tails. */
   if (a->undos != b->undos)
     return a->undos > b->undos ? 1 : -1;
   if (a->covered != b->covered)
@@ -35,10 +37,14 @@ static int segment_cmp(const SegmentPath* a, const SegmentPath* b) {
   return 0;
 }
 
-static BronzeCoreSegmentResult segment(
-    const BronzeCoreKeymap* map, BronzeCoreConfig cfg, const char* keys,
-    size_t key_count, const BronzeCoreSegmentOptions* options,
-    char* out, size_t capacity, int live) {
+static BronzeCoreSegmentResult segment(const BronzeCoreKeymap* map,
+                                       BronzeCoreConfig cfg,
+                                       const char* keys,
+                                       size_t key_count,
+                                       const BronzeCoreSegmentOptions* options,
+                                       char* out,
+                                       size_t capacity,
+                                       int live) {
   BronzeCoreSegmentResult result = {BRONZECORE_SEGMENT_INVALID, 0, 0};
   BronzeCoreKeyIndex index;
   const BronzeCoreKeyIndex* fast = NULL;
@@ -49,8 +55,7 @@ static BronzeCoreSegmentResult segment(
   size_t i;
   unsigned emit;
   if ((key_count && !keys) || (capacity && !out) ||
-      key_count > BRONZECORE_SEGMENT_MAX_KEYS ||
-      !bronzecore_config_valid(cfg))
+      key_count > BRONZECORE_SEGMENT_MAX_KEYS || !bronzecore_config_valid(cfg))
     return result;
   for (i = 0; i < key_count; ++i) {
     unsigned key = (unsigned char)keys[i];
@@ -72,9 +77,8 @@ static BronzeCoreSegmentResult segment(
       previous = key;
     }
   }
-  /* Compose without restore: the checker sees genuine marked candidates. */
-  render_cfg =
-      (BronzeCoreConfig)(cfg & ~(3u << BRONZECORE_RESTORE_SHIFT));
+  /* Candidate composition disables raw restoration. */
+  render_cfg = (BronzeCoreConfig)(cfg & ~(3u << BRONZECORE_RESTORE_SHIFT));
   spell_cfg = cfg;
   if (!BRONZECORE_GET(cfg, BRONZECORE_SPELL_SHIFT, 3))
     spell_cfg |= BRONZECORE_CFG(BRONZECORE_STRICT, BRONZECORE_SPELL_SHIFT);
@@ -101,12 +105,11 @@ static BronzeCoreSegmentResult segment(
       /* A repeated operator can become literal punctuation: do not
          consider it a completed syllable even if the grammar trims it. */
       last = state.n ? state.c[state.n - 1] & 127u : 0;
-      letters = state.n &&
-                    ((last >= 1 && last <= BRONZECORE_D_STROKE) ||
-                     (last | 32u) - 'a' < 26u);
+      letters = state.n && ((last >= 1 && last <= BRONZECORE_D_STROKE) ||
+                            (last | 32u) - 'a' < 26u);
       if (letters && !state.pending_key && options &&
           (options->score || options->dictionary)) {
-        size_t bytes = bronzecore_render(&state, render_cfg, buf, 0);
+        size_t bytes = bronzecore_render_text(&state, render_cfg, buf, 0);
         if (options->score)
           decision = options->score(options->userdata, buf, bytes);
         if (decision > 0)
@@ -115,7 +118,7 @@ static BronzeCoreSegmentResult segment(
           score = bronzecore_dictionary_find(options->dictionary, buf, bytes);
       }
       complete = letters && !state.pending_key &&
-                     (score || (!decision && bronzecore_valid(&state, spell_cfg)));
+                 (score || (!decision && bronzecore_valid(&state, spell_cfg)));
       if (!complete && (!live || j + 1 != key_count))
         continue;
       path = paths[j + 1];
@@ -134,7 +137,9 @@ static BronzeCoreSegmentResult segment(
       }
       if (score > 0) {
         path.covered = (BronzeCoreU16)(path.covered + span);
-        path.weight += (BronzeCoreU32)score > BRONZECORE_U16_MAX ? BRONZECORE_U16_MAX : (BronzeCoreU32)score;
+        path.weight += (BronzeCoreU32)score > BRONZECORE_U16_MAX
+                           ? BRONZECORE_U16_MAX
+                           : (BronzeCoreU32)score;
       }
       cmp = segment_cmp(&path, &paths[i]);
       if (cmp > 0)
@@ -163,7 +168,8 @@ static BronzeCoreSegmentResult segment(
       size_t j, bytes;
       for (j = i; j < end; ++j)
         segment_feed(&state, map, fast, render_cfg, (unsigned char)keys[j]);
-      bytes = bronzecore_render(&state, render_cfg, buf, options && options->nfd);
+      bytes = bronzecore_render_text(&state, render_cfg, buf,
+                                     options && options->nfd);
       if (emit)
         bronze_memcpy(out + written, buf, bytes);
       written += bytes;
@@ -182,9 +188,13 @@ static BronzeCoreSegmentResult segment(
 }
 
 BronzeCoreSegmentResult bronzecore_segment_keys(
-    const BronzeCoreKeymap* map, BronzeCoreConfig cfg, const char* keys,
-    size_t key_count, const BronzeCoreSegmentOptions* options,
-    char* out, size_t capacity) {
+    const BronzeCoreKeymap* map,
+    BronzeCoreConfig cfg,
+    const char* keys,
+    size_t key_count,
+    const BronzeCoreSegmentOptions* options,
+    char* out,
+    size_t capacity) {
   return segment(map, cfg, keys, key_count, options, out, capacity, 0);
 }
 
@@ -192,9 +202,10 @@ static BronzeCoreConfig free_cfg(BronzeCoreConfig cfg) {
   return cfg | BRONZECORE_CFG(BRONZECORE_MARK_FREE, BRONZECORE_MARK_SHIFT);
 }
 
-BronzeCoreSegmentKeyStatus bronzecore_segment_key(
-    BronzeCoreSegmentState* state, const BronzeCoreKeymap* map,
-    BronzeCoreConfig cfg, unsigned key) {
+BronzeCoreSegmentKeyStatus bronzecore_segment_key(BronzeCoreSegmentState* state,
+                                                  const BronzeCoreKeymap* map,
+                                                  BronzeCoreConfig cfg,
+                                                  unsigned key) {
   if (!state || state->count > BRONZECORE_SEGMENT_MAX_KEYS || key > 255 ||
       (map && map->count && !map->rules) || !bronzecore_config_valid(cfg))
     return BRONZECORE_SEGMENT_KEY_INVALID;
@@ -231,14 +242,17 @@ BronzeCoreSegmentKeyStatus bronzecore_segment_key(
 }
 
 BronzeCoreSegmentResult bronzecore_segment_flush(
-    BronzeCoreSegmentState* state, const BronzeCoreKeymap* map,
-    BronzeCoreConfig cfg, const BronzeCoreSegmentOptions* options,
-    char* out, size_t capacity) {
+    BronzeCoreSegmentState* state,
+    const BronzeCoreKeymap* map,
+    BronzeCoreConfig cfg,
+    const BronzeCoreSegmentOptions* options,
+    char* out,
+    size_t capacity) {
   BronzeCoreSegmentResult result = {BRONZECORE_SEGMENT_INVALID, 0, 0};
   if (!state)
     return result;
-  result = segment(
-      map, free_cfg(cfg), state->keys, state->count, options, out, capacity, 1);
+  result = segment(map, free_cfg(cfg), state->keys, state->count, options, out,
+                   capacity, 1);
   if (result.status == BRONZECORE_SEGMENT_OK ||
       result.status == BRONZECORE_SEGMENT_LITERAL) {
     state->count = 0;
@@ -258,8 +272,10 @@ static size_t cluster_end(const char* s, size_t len, size_t at) {
   return at;
 }
 
-static size_t common_prefix(const char* a, size_t alen,
-                            const char* b, size_t blen) {
+static size_t common_prefix(const char* a,
+                            size_t alen,
+                            const char* b,
+                            size_t blen) {
   size_t pos = 0;
   while (pos < alen && pos < blen) {
     size_t ae = cluster_end(a, alen, pos), be = cluster_end(b, blen, pos);
@@ -283,11 +299,15 @@ static size_t delete_units(const char* s, size_t bytes, unsigned unit) {
 }
 
 BronzeCoreSegmentEdit bronzecore_segment_edit(
-    BronzeCoreSegmentState* state, const BronzeCoreKeymap* map,
-    BronzeCoreConfig cfg, unsigned key, const BronzeCoreSegmentOptions* options,
-    char* out, size_t capacity) {
-  BronzeCoreSegmentEdit result = {BRONZECORE_SEGMENT_KEY_INVALID,
-                                   BRONZECORE_SEGMENT_INVALID, {0, 0, 0}};
+    BronzeCoreSegmentState* state,
+    const BronzeCoreKeymap* map,
+    BronzeCoreConfig cfg,
+    unsigned key,
+    const BronzeCoreSegmentOptions* options,
+    char* out,
+    size_t capacity) {
+  BronzeCoreSegmentEdit result = {
+      BRONZECORE_SEGMENT_KEY_INVALID, BRONZECORE_SEGMENT_INVALID, {0, 0, 0}};
   BronzeCoreSegmentState next;
   BronzeCoreSegmentResult nr;
   const char* prev;
@@ -312,10 +332,11 @@ BronzeCoreSegmentEdit bronzecore_segment_edit(
     return result;
   }
 
-  nr = segment(map, cfg, next.keys, next.count, options,
-                                       next.visible, sizeof next.visible, 1);
+  nr = segment(map, cfg, next.keys, next.count, options, next.visible,
+               sizeof next.visible, 1);
   result.status = nr.status;
-  if (nr.status != BRONZECORE_SEGMENT_OK && nr.status != BRONZECORE_SEGMENT_LITERAL)
+  if (nr.status != BRONZECORE_SEGMENT_OK &&
+      nr.status != BRONZECORE_SEGMENT_LITERAL)
     return result;
 
   prev = state->visible;
@@ -323,7 +344,8 @@ BronzeCoreSegmentEdit bronzecore_segment_edit(
   if (!state->visible_valid) {
     BronzeCoreSegmentResult pr = segment(map, cfg, state->keys, state->count,
                                          options, prev_buf, sizeof prev_buf, 1);
-    if (pr.status != BRONZECORE_SEGMENT_OK && pr.status != BRONZECORE_SEGMENT_LITERAL) {
+    if (pr.status != BRONZECORE_SEGMENT_OK &&
+        pr.status != BRONZECORE_SEGMENT_LITERAL) {
       result.status = pr.status;
       return result;
     }

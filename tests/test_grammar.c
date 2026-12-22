@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "../tools/utf8-buffer.h"
 #include "example_map.h"
 
 #define STRICT_CFG BRONZECORE_CFG(BRONZECORE_STRICT, BRONZECORE_SPELL_SHIFT)
@@ -17,7 +18,7 @@ static void compose(const char* keys, const char* out, int complete) {
   char tmp[161];
   for (; *keys; keys++)
     assert(bronzecore_key(&s, &map, 0, (unsigned char)*keys));
-  bronzecore_render(&s, 0, tmp, 0);
+  bc_tool_render(&s, 0, tmp, 0);
   if (strcmp(tmp, out) != 0)
     fprintf(stderr, "expected %s, got %s\n", out, tmp);
   assert(strcmp(tmp, out) == 0);
@@ -32,7 +33,7 @@ int main(void) {
       fprintf(stderr, "false reject: %s\n", good[i]);
     assert(well_formed(good[i]));
     assert(bronzecore_import(&s, STRICT_CFG, good[i]));
-    bronzecore_render(&s, STRICT_CFG, decomposed, 1);
+    bc_tool_render(&s, STRICT_CFG, decomposed, 1);
     assert(well_formed(decomposed));
   }
   for (i = 0; i < sizeof bad / sizeof *bad; i++) {

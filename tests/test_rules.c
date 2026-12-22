@@ -2,14 +2,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../tools/utf8-buffer.h"
 #include "bronzecore.h"
 
-#define CHECK(x)                                                         \
-  do {                                                                   \
-    if (!(x)) {                                                          \
-      fprintf(stderr, "%s:%d: %s failed\n", __FILE__, __LINE__, #x);      \
-      exit(1);                                                           \
-    }                                                                    \
+#define CHECK(x)                                                     \
+  do {                                                               \
+    if (!(x)) {                                                      \
+      fprintf(stderr, "%s:%d: %s failed\n", __FILE__, __LINE__, #x); \
+      exit(1);                                                       \
+    }                                                                \
   } while (0)
 
 #define ARRAY_MAP(r) {r, sizeof(r) / sizeof((r)[0])}
@@ -30,7 +31,7 @@ static void expect(const BronzeCoreKeymap* map,
           consumed);
     CHECK(memcmp(&linear, &indexed, sizeof linear) == 0);
   }
-  bronzecore_commit(&indexed, 0, actual, 0);
+  bc_tool_commit(&indexed, 0, actual, 0);
   if (strcmp(actual, text)) {
     fprintf(stderr, "%s: got '%s', expected '%s'\n", keys, actual, text);
     exit(1);
@@ -47,8 +48,7 @@ int main(void) {
       BRONZECORE_R('#', BRONZECORE_A, BRONZECORE_A_CIRC),
       BRONZECORE_R('#', BRONZECORE_O, BRONZECORE_O_CIRC)};
   static const BronzeCoreRule b[] = {
-      BRONZECORE_T('#', 2),
-      BRONZECORE_R('#', BRONZECORE_A, BRONZECORE_A_BREVE),
+      BRONZECORE_T('#', 2), BRONZECORE_R('#', BRONZECORE_A, BRONZECORE_A_BREVE),
       BRONZECORE_T('!', 4)};
   BronzeCoreRule bs[3];
   BronzeCoreKeymap maps[3], hybrid, clean;
@@ -94,15 +94,15 @@ int main(void) {
   maps[2] = maps[0];
   merged[0] = conflicts[0] = 0xeeee;
   r = bronzecore_merge_rules(maps, 3, merged, 64, conflicts, 3);
-  CHECK(r.status == BRONZECORE_MERGE_NO_SPACE &&
-        r.merged_count == 3 && r.conflict_count == 4);
+  CHECK(r.status == BRONZECORE_MERGE_NO_SPACE && r.merged_count == 3 &&
+        r.conflict_count == 4);
   CHECK(merged[0] == 0xeeee && conflicts[0] == 0xeeee);
   r = bronzecore_merge_rules(maps, 3, merged, 3, conflicts, 4);
-  CHECK(r.status == BRONZECORE_MERGE_OK &&
-        r.merged_count == 3 && r.conflict_count == 4);
+  CHECK(r.status == BRONZECORE_MERGE_OK && r.merged_count == 3 &&
+        r.conflict_count == 4);
   CHECK(merged[0] == b[2] && merged[1] == a[2] && merged[2] == a[4]);
-  CHECK(conflicts[0] == a[0] && conflicts[1] == b[0] &&
-        conflicts[2] == b[1] && conflicts[3] == a[3]);
+  CHECK(conflicts[0] == a[0] && conflicts[1] == b[0] && conflicts[2] == b[1] &&
+        conflicts[3] == a[3]);
   clean.rules = merged;
   clean.count = r.merged_count;
   expect(&clean, "e#", "ê", 0);

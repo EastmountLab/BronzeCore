@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "../tools/utf8-buffer.h"
 #include "example_map.h"
 int main(void) {
   BronzeCore s = {0}, old;
@@ -17,7 +18,7 @@ int main(void) {
   assert(e.boundary && !memcmp(&old, &s, sizeof s));
   assert(bronzecore_import(&s, 0, "tiếng"));
   assert(bronzecore_delete_output(&s, 0));
-  bronzecore_render(&s, 0, o, 0);
+  bc_tool_render(&s, 0, o, 0);
   assert(!strcmp(o, "tiến"));
   puts("5 edit assertions passed");
   return 0;
