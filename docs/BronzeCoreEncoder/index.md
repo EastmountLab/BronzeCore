@@ -14,7 +14,7 @@ Output encoding and optional custom glyph callback.
 
 | Name | Description |
 | ---- | ----------- |
-| [options](#options) | BRONZECORE_ENCODER_NFD for UTF-8, UTF-16 or UTF-32. |
+| [options](#options) | NFD for Unicode encoders; COMPOSE_ALL for XKB Compose.  |
 | [glyph](#glyph) | Required for OUTPUT_CUSTOM. |
 
 ## Variable Details
@@ -30,5 +30,5 @@ Output encoding and optional custom glyph callback.
 
 > **`unsigned options`**
 >
-> BRONZECORE_ENCODER_NFD for UTF-8, UTF-16 or UTF-32.
+> NFD for Unicode encoders; COMPOSE_ALL for XKB Compose.
 >

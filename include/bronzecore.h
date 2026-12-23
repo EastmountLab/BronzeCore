@@ -636,14 +636,18 @@ typedef enum BronzeCoreOutputFormat {
   BRONZECORE_OUTPUT_NCR_HEX,
   BRONZECORE_OUTPUT_C_UNICODE,
   BRONZECORE_OUTPUT_C_UTF8_OCTAL,
-  BRONZECORE_OUTPUT_CUSTOM
+  BRONZECORE_OUTPUT_CUSTOM,
+  BRONZECORE_OUTPUT_XKB_COMPOSE
 } BronzeCoreOutputFormat;
 
 /** Byte capacity supplied to a custom glyph encoder. */
 enum { BRONZECORE_ENCODE_GLYPH_CAPACITY = 12 };
 
 /** Encoder option bits. Unicode encoders use NFC when options is zero. */
-enum { BRONZECORE_ENCODER_NFD = 1 };
+enum {
+  BRONZECORE_ENCODER_NFD = 1,
+  BRONZECORE_ENCODER_COMPOSE_ALL = 2 /**< XKB Compose only; requires the bundled table. */
+};
 
 /**
  * Encode one composition symbol.
@@ -667,7 +671,7 @@ typedef size_t (*BronzeCoreEncodeGlyph)(void* userdata,
 /** Output encoding and optional custom glyph callback. */
 typedef struct BronzeCoreEncoder {
   BronzeCoreOutputFormat format;
-  unsigned options; /**< BRONZECORE_ENCODER_NFD for UTF-8, UTF-16 or UTF-32. */
+  unsigned options; /**< NFD for Unicode encoders; COMPOSE_ALL for XKB Compose. */
   BronzeCoreEncodeGlyph glyph; /**< Required for OUTPUT_CUSTOM. */
   void* userdata;
 } BronzeCoreEncoder;
@@ -710,6 +714,24 @@ extern const BronzeCoreEncoder BRONZECORE_ENCODER_NCR_HEX;
 extern const BronzeCoreEncoder BRONZECORE_ENCODER_C_UNICODE;
 /** C octal escapes for UTF-8 bytes encoder. */
 extern const BronzeCoreEncoder BRONZECORE_ENCODER_C_UTF8_OCTAL;
+/** Maximum output bytes per input symbol in an XKB Compose stream. */
+enum { BRONZECORE_XKB_COMPOSE_BYTES_PER_SYMBOL = 12 };
+
+/** XKB keysyms serialized as consecutive 32-bit little-endian values.
+ *
+ * Printable ASCII and untoned vowels use one keysym. Toned vowels use a
+ * dead key followed by their base vowel, and đ/Đ use Multi_key, minus, d/D.
+ * Set BRONZECORE_ENCODER_COMPOSE_ALL to prefix the otherwise bare keysyms
+ * with Multi_key and F12. The client must load the bundled
+ * data/compose/XCompose table. This is not text or a physical keycode sequence.
+ * The caller supplies the layout and Compose context.
+ *
+ * COMPOSE_ALL requires BRONZECORE_XKB_COMPOSE_BYTES_PER_SYMBOL bytes per
+ * symbol in the selected view: raw keys when restoring, otherwise composed
+ * characters plus any pending key. Insufficient capacity is rejected before
+ * encoding. Without COMPOSE_ALL only the exact byte count is required.
+ */
+extern const BronzeCoreEncoder BRONZECORE_ENCODER_XKB_COMPOSE;
 
 /** Renderer result status. */
 typedef enum BronzeCoreOutputStatus {
@@ -722,13 +744,14 @@ typedef enum BronzeCoreOutputStatus {
 /** Renderer status and byte count. */
 typedef struct BronzeCoreOutputResult {
   BronzeCoreOutputStatus status;
-  size_t bytes; /**< Written bytes, or required bytes on NO_SPACE. */
+  size_t bytes; /**< Written bytes on OK, minimum capacity on NO_SPACE. */
 } BronzeCoreOutputResult;
 
 /** Render raw output bytes, without a NUL terminator or BOM.
  * A NULL encoder selects UTF-8 NFC. Copy a Unicode encoder and set
- * BRONZECORE_ENCODER_NFD in options to select NFD. Other formats require
- * options to be zero. Pass NULL/0 to query capacity.
+ * BRONZECORE_ENCODER_NFD to select NFD, or copy the XKB Compose encoder and set
+ * BRONZECORE_ENCODER_COMPOSE_ALL. Other formats require options to be zero.
+ * Pass NULL/0 to query capacity.
  * On failure no bytes are written.
  */
 BronzeCoreOutputResult bronzecore_render(const BronzeCore* s,

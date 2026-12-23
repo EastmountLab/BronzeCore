@@ -20,22 +20,28 @@ grammar_header = custom_target('bronzecore-grammar-header',
 bronzecore_inc = include_directories('include')
 bronzecore_sources = ['src/bronzecore.c', 'src/rules.c', 'src/profile.c',
                       'src/segment.c', 'src/dictionary.c', grammar_header]
+standalone = not meson.is_subproject()
 bronzecore_lib = library('bronzecore', bronzecore_sources,
-  include_directories : bronzecore_inc, soversion : '0', install : true)
+  include_directories : bronzecore_inc, soversion : '0', install : standalone)
 bronzecore_dep = declare_dependency(link_with : bronzecore_lib,
   include_directories : bronzecore_inc, version : meson.project_version())
 meson.override_dependency('bronzecore', bronzecore_dep)
 
-install_headers('include/bronzecore.h', subdir : 'bronzecore')
-install_data('LICENSE-MIT', 'LICENSE-APACHE',
-  install_dir : get_option('datadir') / 'licenses' / 'bronzecore')
-pc = import('pkgconfig')
-pc.generate(bronzecore_lib, name : 'BronzeCore', filebase : 'bronzecore', subdirs : 'bronzecore',
-  description : 'Allocation-free Vietnamese composition engine (C implementation)')
+common_dictionary_notices = files('data/vi-common.sources.md', 'data/CC0-1.0.txt')
+if standalone
+  install_headers('include/bronzecore.h', subdir : 'bronzecore')
+  install_data('LICENSE-MIT', 'LICENSE-APACHE',
+    install_dir : get_option('datadir') / 'licenses' / 'bronzecore')
+  install_data('data/compose/XCompose',
+    install_dir : get_option('datadir') / 'bronzecore')
+  pc = import('pkgconfig')
+  pc.generate(bronzecore_lib, name : 'BronzeCore', filebase : 'bronzecore', subdirs : 'bronzecore',
+    description : 'Allocation-free Vietnamese composition engine (C implementation)')
+endif
 
 core_tests = ['example', 'test_api_fixes', 'test_audit', 'test_complete', 'test_config',
               'test_core', 'test_grammar', 'test_edge', 'test_edit', 'test_extra',
-              'test_immediate', 'test_spell', 'test_keymap_policy', 'test_nfd_marks', 'test_rules', 'test_free_mark', 'test_foreign_onset', 'test_lexicon', 'test_profile', 'test_segment', 'test_dictionary', 'test_output']
+              'test_immediate', 'test_spell', 'test_keymap_policy', 'test_nfd_marks', 'test_rules', 'test_free_mark', 'test_foreign_onset', 'test_lexicon', 'test_profile', 'test_segment', 'test_dictionary', 'test_output', 'test_xkb_compose']
 foreach name : core_tests
   exe = executable('c-' + name, 'tests/' + name + '.c',
     dependencies : bronzecore_dep, override_options : ['b_ndebug=false'])
@@ -109,9 +115,9 @@ if get_option('wasm')
       '-Wl,--no-entry,--export-memory,--gc-sections,--strip-all',
       '-Wl,-z,stack-size=16384,--initial-memory=65536,--max-memory=65536',
       wasm_export_args, '@INPUT@', '-o', '@OUTPUT@'],
-    build_by_default : true, install : true, install_dir : wasm_install_dir)
+    build_by_default : true, install : standalone, install_dir : wasm_install_dir)
   wasm_wrapper = configure_file(input : 'wasm/engine.mjs', output : 'engine.mjs',
-    copy : true, install : true, install_dir : wasm_install_dir)
+    copy : true, install : standalone, install_dir : wasm_install_dir)
   node = find_program('node', native : true, required : false)
   if node.found()
     test('wasm-keygen-corpus', node,

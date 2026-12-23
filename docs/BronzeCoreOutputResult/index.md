@@ -14,7 +14,7 @@ Renderer status and byte count.
 
 | Name | Description |
 | ---- | ----------- |
-| [bytes](#bytes) | Written bytes, or required bytes on NO_SPACE. |
+| [bytes](#bytes) | Written bytes on OK, minimum capacity on NO_SPACE. |
 
 ## Variable Details
 
@@ -22,5 +22,5 @@ Renderer status and byte count.
 
 > **`size_t bytes`**
 >
-> Written bytes, or required bytes on NO_SPACE.
+> Written bytes on OK, minimum capacity on NO_SPACE.
 >

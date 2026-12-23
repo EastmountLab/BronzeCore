@@ -1061,6 +1061,7 @@ BC_ENCODER(NCR_DECIMAL);
 BC_ENCODER(NCR_HEX);
 BC_ENCODER(C_UNICODE);
 BC_ENCODER(C_UTF8_OCTAL);
+BC_ENCODER(XKB_COMPOSE);
 #undef BC_ENCODER
 
 static size_t wide_codepoints(unsigned* out,
@@ -1156,6 +1157,15 @@ static unsigned output_symbol(const BronzeCore* s, int raw, unsigned i) {
   }
   return s->c[i];
 }
+static unsigned output_tone_position(const BronzeCore* s,
+                                     BronzeCoreConfig cfg,
+                                     int raw) {
+  unsigned pos;
+  if (raw)
+    return (unsigned)sizeof s->raw;
+  pos = target(s, cfg);
+  return pos + (s->pending_key && pos >= s->pending_pos);
+}
 static BronzeCoreOutputResult copy_output(void* out,
                                           size_t capacity,
                                           const void* bytes,
@@ -1178,13 +1188,10 @@ encode_other(const BronzeCore* s,
              int commit) {
   BronzeCoreU8 scratch[sizeof s->raw * BRONZECORE_ENCODE_GLYPH_CAPACITY];
   BronzeCoreOutputResult result = {BRONZECORE_OUTPUT_UNREPRESENTABLE, 0};
-  int raw;
-  unsigned i, count, pos, left = 0;
-  raw = commit ? commit_raw(s, cfg) : raw_display(s, cfg);
-  pos = raw ? (unsigned)sizeof s->raw : target(s, cfg);
-  count = raw ? s->raw_n : (unsigned)s->n + !!s->pending_key;
-  if (!raw && s->pending_key && pos >= s->pending_pos)
-    ++pos;
+  unsigned i, left = 0;
+  const int raw = commit ? commit_raw(s, cfg) : raw_display(s, cfg);
+  const unsigned count = raw ? s->raw_n : (unsigned)s->n + !!s->pending_key;
+  const unsigned pos = output_tone_position(s, cfg, raw);
   for (i = 0; i < count; ++i) {
     const unsigned c = output_symbol(s, raw, i);
     const unsigned right = i + 1 < count ? output_symbol(s, raw, i + 1) : 0;
@@ -1201,6 +1208,78 @@ encode_other(const BronzeCore* s,
   return copy_output(out, capacity, scratch, result.bytes);
 }
 
+static void write_keysym_le(BronzeCoreU8* out, BronzeCoreU32 keysym) {
+  out[0] = (BronzeCoreU8)keysym;
+  out[1] = (BronzeCoreU8)(keysym >> 8);
+  out[2] = (BronzeCoreU8)(keysym >> 16);
+  out[3] = (BronzeCoreU8)(keysym >> 24);
+}
+
+static NO_INLINE BronzeCoreOutputResult
+output_xkb_compose(const BronzeCore* s,
+                   BronzeCoreConfig cfg,
+                   int compose_all,
+                   void* out,
+                   size_t capacity,
+                   int commit) {
+  /* Standard XKB keysyms, independent of the installed keyboard layout. */
+  static const BronzeCoreU32 vowels[][2] = {
+      {'a', 'A'}, {0x1e3, 0x1c3}, {0xe2, 0xc2}, {'e', 'E'},
+      {0xea, 0xca}, {'i', 'I'}, {'o', 'O'}, {0xf4, 0xd4},
+      {0x010001a1UL, 0x010001a0UL}, {'u', 'U'},
+      {0x010001b0UL, 0x010001afUL}, {'y', 'Y'}};
+  static const BronzeCoreU16 dead[] = {0, 0xfe51, 0xfe50, 0xfe61, 0xfe53,
+                                     0xfe60};
+  /* Each glyph, including raw ASCII in COMPOSE_ALL, uses up to three keysyms. */
+  BronzeCoreU8 scratch[(sizeof s->c + 1 > sizeof s->raw
+                           ? sizeof s->c + 1
+                           : sizeof s->raw) *
+                      BRONZECORE_XKB_COMPOSE_BYTES_PER_SYMBOL];
+  BronzeCoreOutputResult failed = {BRONZECORE_OUTPUT_UNREPRESENTABLE, 0};
+  const int raw = commit ? commit_raw(s, cfg) : raw_display(s, cfg);
+  const unsigned count = raw ? s->raw_n : (unsigned)s->n + !!s->pending_key;
+  const size_t required =
+      (size_t)count * BRONZECORE_XKB_COMPOSE_BYTES_PER_SYMBOL;
+  size_t n = 0;
+  unsigned i, pos;
+  if (compose_all && capacity < required) {
+    failed.status = BRONZECORE_OUTPUT_NO_SPACE;
+    failed.bytes = required;
+    return failed;
+  }
+  pos = output_tone_position(s, cfg, raw);
+  for (i = 0; i < count; ++i) {
+    const unsigned c = output_symbol(s, raw, i);
+    const unsigned id = c & 127;
+    const size_t first = n;
+    BronzeCoreU32 base;
+    if (!raw && id >= BRONZECORE_A && id <= BRONZECORE_Y) {
+      if (i == pos && s->tone) {
+        write_keysym_le(scratch + n, dead[s->tone]);
+        n += 4;
+      }
+      base = vowels[id - BRONZECORE_A][c >> 7];
+    } else if (!raw && id == BRONZECORE_D_STROKE) {
+      write_keysym_le(scratch + n, 0xff20);
+      write_keysym_le(scratch + n + 4, '-');
+      n += 8;
+      base = c & 128 ? 'D' : 'd';
+    } else {
+      if (c < 32 || c > 126)
+        return failed;
+      base = c;
+    }
+    if (compose_all && n == first) {
+      write_keysym_le(scratch + n, 0xff20); /* Multi_key */
+      write_keysym_le(scratch + n + 4, 0xffc9); /* F12 */
+      n += 8;
+    }
+    write_keysym_le(scratch + n, base);
+    n += 4;
+  }
+  return copy_output(out, capacity, scratch, n);
+}
+
 static BronzeCoreOutputResult output_bytes(const BronzeCore* s,
                                            BronzeCoreConfig cfg,
                                            const BronzeCoreEncoder* encoder,
@@ -1208,13 +1287,18 @@ static BronzeCoreOutputResult output_bytes(const BronzeCore* s,
                                            size_t capacity,
                                            int commit) {
   BronzeCoreOutputResult invalid = {BRONZECORE_OUTPUT_INVALID, 0};
+  unsigned allowed_options;
   if (!encoder)
     encoder = &BRONZECORE_ENCODER_UTF8;
+  allowed_options = encoder->format == BRONZECORE_OUTPUT_XKB_COMPOSE
+                        ? BRONZECORE_ENCODER_COMPOSE_ALL
+                        : (unsigned)encoder->format <= BRONZECORE_OUTPUT_UTF32_BE
+                              ? BRONZECORE_ENCODER_NFD
+                              : 0;
   if (!s || (!out && capacity) || !bronzecore_config_valid(cfg) ||
       s->n > sizeof s->c || s->raw_n > sizeof s->raw || s->tone > 5 ||
-      (unsigned)encoder->format > BRONZECORE_OUTPUT_CUSTOM ||
-      (encoder->options & ~(unsigned)BRONZECORE_ENCODER_NFD) ||
-      (encoder->options && encoder->format > BRONZECORE_OUTPUT_UTF32_BE) ||
+      (unsigned)encoder->format > BRONZECORE_OUTPUT_XKB_COMPOSE ||
+      (encoder->options & ~allowed_options) ||
       (encoder->format == BRONZECORE_OUTPUT_CUSTOM && !encoder->glyph))
     return invalid;
   if (encoder->format == BRONZECORE_OUTPUT_UTF8) {
@@ -1225,6 +1309,9 @@ static BronzeCoreOutputResult output_bytes(const BronzeCore* s,
                    : bronzecore_render_text(s, cfg, scratch, nfd);
     return copy_output(out, capacity, scratch, count);
   }
+  if (encoder->format == BRONZECORE_OUTPUT_XKB_COMPOSE)
+    return output_xkb_compose(s, cfg, !!encoder->options, out, capacity,
+                              commit);
   return encode_other(s, cfg, encoder, out, capacity, commit);
 }
 

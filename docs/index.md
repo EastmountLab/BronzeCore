@@ -93,6 +93,7 @@ Allocation-free Vietnamese composition engine.
 | [BRONZECORE_ENCODER_NCR_HEX](#BRONZECORE_ENCODER_NCR_HEX) | Hexadecimal numeric character references encoder. |
 | [BRONZECORE_ENCODER_C_UNICODE](#BRONZECORE_ENCODER_C_UNICODE) | C Unicode escapes encoder. |
 | [BRONZECORE_ENCODER_C_UTF8_OCTAL](#BRONZECORE_ENCODER_C_UTF8_OCTAL) | C octal escapes for UTF-8 bytes encoder. |
+| [BRONZECORE_ENCODER_XKB_COMPOSE](#BRONZECORE_ENCODER_XKB_COMPOSE) | XKB keysyms serialized as consecutive 32-bit little-endian values. |
 
 ## Functions
 
@@ -214,6 +215,14 @@ with their marks intact.
 
   - `BRONZECORE_ENCODER_NFD = 1`
     Encoder option bits. Unicode encoders use NFC when options is zero.
+
+
+  - `BRONZECORE_ENCODER_COMPOSE_ALL = 2`
+    XKB Compose only; requires the bundled table.
+
+
+  - `BRONZECORE_XKB_COMPOSE_BYTES_PER_SYMBOL = 12`
+    Maximum output bytes per input symbol in an XKB Compose stream.
 
 
   - `BRONZECORE_MACRO_AUTO = 1`
@@ -564,6 +573,25 @@ with their marks intact.
 > **`extern const BronzeCoreEncoder BRONZECORE_ENCODER_WINDOWS_1258`**
 >
 > Windows-1258 encoder.
+>
+
+### BRONZECORE_ENCODER_XKB_COMPOSE<a name="BRONZECORE_ENCODER_XKB_COMPOSE"></a>
+
+> **`extern const BronzeCoreEncoder BRONZECORE_ENCODER_XKB_COMPOSE`**
+>
+> XKB keysyms serialized as consecutive 32-bit little-endian values.
+>
+> Printable ASCII and untoned vowels use one keysym. Toned vowels use a
+> dead key followed by their base vowel, and đ/Đ use Multi_key, minus, d/D.
+> Set BRONZECORE_ENCODER_COMPOSE_ALL to prefix the otherwise bare keysyms
+> with Multi_key and F12. The client must load the bundled
+> data/compose/XCompose table. This is not text or a physical keycode sequence.
+> The caller supplies the layout and Compose context.
+>
+> COMPOSE_ALL requires BRONZECORE_XKB_COMPOSE_BYTES_PER_SYMBOL bytes per
+> symbol in the selected view: raw keys when restoring, otherwise composed
+> characters plus any pending key. Insufficient capacity is rejected before
+> encoding. Without COMPOSE_ALL only the exact byte count is required.
 >
 
 ### BRONZECORE_TELEX<a name="BRONZECORE_TELEX"></a>
@@ -1174,8 +1202,9 @@ with their marks intact.
 >
 > Render raw output bytes, without a NUL terminator or BOM.
 > A NULL encoder selects UTF-8 NFC. Copy a Unicode encoder and set
-> BRONZECORE_ENCODER_NFD in options to select NFD. Other formats require
-> options to be zero. Pass NULL/0 to query capacity.
+> BRONZECORE_ENCODER_NFD to select NFD, or copy the XKB Compose encoder and set
+> BRONZECORE_ENCODER_COMPOSE_ALL. Other formats require options to be zero.
+> Pass NULL/0 to query capacity.
 > On failure no bytes are written.
 >
 
