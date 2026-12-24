@@ -279,6 +279,20 @@ int bronzecore_index(BronzeCoreKeyIndex* index, const BronzeCoreKeymap* map) {
   }
   return 1;
 }
+static int restores_spelling(BronzeCoreConfig cfg) {
+  return BRONZECORE_GET(cfg, BRONZECORE_RESTORE_SHIFT, 3) &&
+         BRONZECORE_GET(cfg, BRONZECORE_SPELL_SHIFT, 3);
+}
+
+static int lone_barred_d(const BronzeCore* s) {
+  return s->n == 1 && (s->c[0] & 127) == BRONZECORE_D_STROKE &&
+         !s->pending_key;
+}
+
+static int valid_for_restore(const BronzeCore* s, BronzeCoreConfig cfg) {
+  return lone_barred_d(s) || bronzecore_valid(s, cfg);
+}
+
 static int append(BronzeCore* s, BronzeCoreConfig cfg, unsigned k) {
   unsigned v;
   if (s->n == 32)
@@ -310,10 +324,11 @@ static int transform(BronzeCore* s,
         continue;
       if (!glide(s, cfg) && has_vowel(s)) {
         if (to && s->tone == to && s->raw_n && repeat) {
+          if (!s->seed_n && restores_spelling(cfg) && !valid(s, cfg, 0, s->tone))
+            return (c | 32) - 'a' < 26 ? append(s, cfg, c) : 0;
           if (s->n == 32)
             return 0;
           s->tone = 0;
-          s->literal_undo = 1;
           s->c[s->n++] = (BronzeCoreU8)letter(c);
           return BRONZECORE_ACTION_LITERAL_UNDO;
         }
@@ -410,7 +425,6 @@ static int transform(BronzeCore* s,
           s->c[i - 1] = (s->c[i - 1] & 128) | BRONZECORE_U;
           f = BRONZECORE_O;
         }
-        s->literal_undo = 1;
         s->c[i] = (BronzeCoreU8)(f == BRONZECORE_D ? (old & 128 ? 'D' : 'd')
                                                    : (old & 128) | f);
         s->c[s->n++] = (BronzeCoreU8)letter(c);
@@ -489,6 +503,9 @@ static int forward(BronzeCore* s,
         action == BRONZECORE_ACTION_APPEND)
       action = BRONZECORE_ACTION_REWRITE;
   }
+  /* A repeat can deliberately show an escaped spelling. Once typing
+     continues, resume restoring invalid words instead of swallowing keys. */
+  s->literal_undo = action == BRONZECORE_ACTION_LITERAL_UNDO;
   s->raw[s->raw_n++] = (BronzeCoreU8)c;
   return action;
 }
@@ -497,7 +514,7 @@ static int immediate(const BronzeCore* s, BronzeCoreConfig cfg) {
   return BRONZECORE_GET(cfg, BRONZECORE_RESTORE_SHIFT, 3) ==
              BRONZECORE_IMMEDIATE &&
          BRONZECORE_GET(cfg, BRONZECORE_SPELL_SHIFT, 3) && !s->seed_n &&
-         !s->literal_undo && !s->pending_key && !bronzecore_valid(s, cfg);
+         !s->literal_undo && !s->pending_key && !valid_for_restore(s, cfg);
 }
 static int raw_display(const BronzeCore* s, BronzeCoreConfig cfg) {
   /* A transform consumes a key without appending a letter. With equal
@@ -642,9 +659,7 @@ static int commit_raw(const BronzeCore* s, BronzeCoreConfig cfg) {
   if (s->raw_view)
     return raw_display(s, cfg);
   return !s->literal_undo && !s->seed_n &&
-         BRONZECORE_GET(cfg, BRONZECORE_RESTORE_SHIFT, 3) &&
-         BRONZECORE_GET(cfg, BRONZECORE_SPELL_SHIFT, 3) &&
-         !bronzecore_valid(s, cfg);
+         restores_spelling(cfg) && !valid_for_restore(s, cfg);
 }
 static size_t commit_text(const BronzeCore* s,
                           BronzeCoreConfig cfg,
