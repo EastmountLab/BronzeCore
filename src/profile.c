@@ -1,4 +1,8 @@
-/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+/*
+ * SPDX-FileCopyrightText: 2026 Kazoku <k4zoku@disr.it>
+ *
+ * SPDX-License-Identifier: MIT OR Apache-2.0
+ */
 #include "bronzecore.h"
 
 enum { PROFILE_VERSION = 1, PROFILE_CONFIG = 5, PROFILE_COUNT = 7 };

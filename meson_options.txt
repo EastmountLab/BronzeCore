@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Kazoku <k4zoku@disr.it>
+#
 # SPDX-License-Identifier: MIT OR Apache-2.0
 option('wasm', type : 'boolean', value : false,
   description : 'Build the standalone freestanding wasm32 module and ES module adapter')

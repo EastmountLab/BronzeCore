@@ -1,4 +1,8 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+/*
+ * SPDX-FileCopyrightText: 2026 Kazoku <k4zoku@disr.it>
+ *
+ * SPDX-License-Identifier: MIT OR Apache-2.0
+ */
 // Node is only the test runner; the public wrapper uses browser-native APIs.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";

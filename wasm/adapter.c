@@ -1,4 +1,8 @@
-/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+/*
+ * SPDX-FileCopyrightText: 2026 Kazoku <k4zoku@disr.it>
+ *
+ * SPDX-License-Identifier: MIT OR Apache-2.0
+ */
 #include "../tools/utf8-buffer.h"
 /* One composition per instance. All buffers have fixed size; the native
  * library is unchanged. Only the wasm adapter owns mutable static storage. */

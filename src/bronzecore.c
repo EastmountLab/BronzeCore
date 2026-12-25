@@ -1,4 +1,8 @@
-/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+/*
+ * SPDX-FileCopyrightText: 2026 Kazoku <k4zoku@disr.it>
+ *
+ * SPDX-License-Identifier: MIT OR Apache-2.0
+ */
 /* Vietnamese composer. All state is caller-owned; no heap allocation.
    c[] stores ASCII consonants/literals, or a vowel/đ ID + bit 7 for uppercase.
  */

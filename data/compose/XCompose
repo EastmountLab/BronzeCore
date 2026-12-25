@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Kazoku <k4zoku@disr.it>
+#
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # XKB Compose rules used by BRONZECORE_ENCODER_COMPOSE_ALL.
 include "%L"

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Kazoku <k4zoku@disr.it>
+#
 # SPDX-License-Identifier: MIT OR Apache-2.0
 project('bronzecore', 'c', version : '0.1.0', license : 'MIT OR Apache-2.0', meson_version : '>=1.3',
   default_options : ['c_std=c89', 'warning_level=3', 'werror=true', 'buildtype=release', 'default_library=both'])

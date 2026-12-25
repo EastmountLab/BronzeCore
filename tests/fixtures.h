@@ -1,4 +1,8 @@
-/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+/*
+ * SPDX-FileCopyrightText: 2026 Kazoku <k4zoku@disr.it>
+ *
+ * SPDX-License-Identifier: MIT OR Apache-2.0
+ */
 /* Structurally tested orthography, not a dictionary. Independent examples. */
 static const char* const good[] = {
     "ao",   "ếch",  "ốc",    "ít",    "ấm",    "ơn",   "ăn",    "ưng",

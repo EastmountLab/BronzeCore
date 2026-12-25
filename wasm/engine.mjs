@@ -1,4 +1,8 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+/*
+ * SPDX-FileCopyrightText: 2026 Kazoku <k4zoku@disr.it>
+ *
+ * SPDX-License-Identifier: MIT OR Apache-2.0
+ */
 // Standalone browser/Node ES module. Each instance has independent storage.
 const presets = ["telex", "vni", "viqr", "merged"];
 const MAX_RULES = 255;

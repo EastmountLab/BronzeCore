@@ -1,4 +1,8 @@
-/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+/*
+ * SPDX-FileCopyrightText: 2026 Kazoku <k4zoku@disr.it>
+ *
+ * SPDX-License-Identifier: MIT OR Apache-2.0
+ */
 #ifndef BRONZECORE_EXAMPLE_MAP_H
 #define BRONZECORE_EXAMPLE_MAP_H
 #include "bronzecore.h"
