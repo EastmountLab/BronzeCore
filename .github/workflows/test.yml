@@ -9,6 +9,12 @@ name: Test
 permissions:
   contents: read
 
+env:
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 100M
+
 jobs:
   test:
     name: Test / C89 / ${{ matrix.compiler }} / stdint ${{ matrix.stdint }}
@@ -23,19 +29,25 @@ jobs:
       CC: ${{ matrix.compiler }}
       STDINT_MODE: ${{ matrix.stdint }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends "$CC" meson ninja-build pkg-config
+          sudo apt-get install -y --no-install-recommends "$CC" meson ninja-build pkg-config ccache
+      - name: Cache C compiler outputs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-v1-${{ runner.os }}-${{ runner.arch }}-c89-${{ matrix.compiler }}-${{ matrix.stdint }}-${{ github.sha }}
+          restore-keys: ccache-v1-${{ runner.os }}-${{ runner.arch }}-c89-${{ matrix.compiler }}-${{ matrix.stdint }}-
       - name: Configure
         run: |
           if [ "$STDINT_MODE" = fallback ]; then
             export CFLAGS="-DBRONZECORE_HAVE_STDINT=0"
           fi
-          meson setup build -Dc_std=c89 -Dwarning_level=3 -Dwerror=true
+          CC="ccache $CC" meson setup build -Dc_std=c89 -Dwarning_level=3 -Dwerror=true
       - name: Build
         run: meson compile -C build
       - name: Test
@@ -50,16 +62,22 @@ jobs:
       ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang meson ninja-build pkg-config
+          sudo apt-get install -y --no-install-recommends clang meson ninja-build pkg-config ccache
+      - name: Cache C compiler outputs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-v1-${{ runner.os }}-${{ runner.arch }}-sanitizers-clang-${{ github.sha }}
+          restore-keys: ccache-v1-${{ runner.os }}-${{ runner.arch }}-sanitizers-clang-
       - name: Configure
         run: >-
-          meson setup build -Dc_std=c89 -Dwarning_level=3 -Dwerror=true
+          CC="ccache $CC" meson setup build -Dc_std=c89 -Dwarning_level=3 -Dwerror=true
           -Dbuildtype=debug -Ddefault_library=static
           -Db_sanitize=address,undefined
       - name: Build
@@ -72,16 +90,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang lld meson ninja-build pkg-config nodejs
+          sudo apt-get install -y --no-install-recommends gcc clang lld meson ninja-build pkg-config nodejs ccache
+      - name: Cache C compiler outputs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-v1-${{ runner.os }}-${{ runner.arch }}-wasm-host-${{ github.sha }}
+          restore-keys: ccache-v1-${{ runner.os }}-${{ runner.arch }}-wasm-host-
       - name: Configure and build
         run: |
-          meson setup build -Dwasm=true
+          CC="ccache gcc" meson setup build -Dwasm=true
           meson compile -C build
       - name: Replay corpus in WASM
         run: meson test -C build --suite wasm --print-errorlogs
