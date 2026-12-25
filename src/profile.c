@@ -15,8 +15,8 @@ static void write_u16(BronzeCoreU8* p, BronzeCoreU16 value) {
 
 static int rule_valid(BronzeCoreRule rule, unsigned* previous) {
   unsigned key = rule & 255u, from = (rule >> 8) & 15u, to = rule >> 12;
-  if (key < *previous || key > 127 || from == 15 ||
-      (from ? (!to || to > 13) : to > 5))
+  if (key < *previous || key > 127 ||
+      (from ? (!to || (from != 15 && to > 13)) : to > 5))
     return 0;
   *previous = key;
   return 1;

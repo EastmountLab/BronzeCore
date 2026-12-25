@@ -248,7 +248,7 @@ enum {
  *
  * The low byte is the ASCII trigger. The high byte holds source and
  * destination nibbles; source 0 is a tone, source 14 a horn pair, and
- * source 13 the letter d.
+ * source 13 the letter d, and source 15 a direct insertion.
  */
 typedef BronzeCoreU16 BronzeCoreRule;
 
@@ -277,6 +277,17 @@ typedef BronzeCoreU16 BronzeCoreRule;
  * @param k ASCII trigger key.
  */
 #define BRONZECORE_H(k) BRONZECORE_R(k, 14, BRONZECORE_O_HORN)
+
+/** Explicit uppercase targets for nonalphabetic direct triggers. */
+#define BRONZECORE_DIRECT_UPPER_O_HORN 14
+#define BRONZECORE_DIRECT_UPPER_U_HORN 15
+
+/**
+ * Insert a letter without requiring a base key. An alphabetic uppercase
+ * trigger preserves uppercase. A trigger shared with any other rule
+ * only inserts directly at the start of a composition.
+ */
+#define BRONZECORE_DIRECT(k, symbol) BRONZECORE_R(k, 15, symbol)
 
 /** Source nibble denoting the letter d. */
 #define BRONZECORE_D 13

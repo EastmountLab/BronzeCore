@@ -267,8 +267,9 @@ int bronzecore_index(BronzeCoreKeyIndex* index, const BronzeCoreKeymap* map) {
   if (!index || !map || map->count > 255 || (map->count && !map->rules))
     return 0;
   for (i = 0; i < map->count; ++i) {
-    k = map->rules[i] & 255;
-    if (k > 127 || (i && (map->rules[i - 1] & 255) > k))
+    BronzeCoreRule rule = map->rules[i];
+    k = rule & 255;
+    if (k > 127 || (rule >> 8) == 15 || (i && (map->rules[i - 1] & 255) > k))
       return 0;
   }
   index->rules = map->rules;
@@ -293,28 +294,106 @@ static int valid_for_restore(const BronzeCore* s, BronzeCoreConfig cfg) {
   return lone_barred_d(s) || bronzecore_valid(s, cfg);
 }
 
-static int append(BronzeCore* s, BronzeCoreConfig cfg, unsigned k) {
-  unsigned v;
+/* Seed tones use three bits; keep a flag for length-preserving edits
+   without changing caller-owned state or undo frame sizes. */
+#define DIRECT_HISTORY 128u
+static int raw_differs(const BronzeCore* s) {
+  return s->raw_n != s->n || (s->seed_tone & DIRECT_HISTORY);
+}
+static int append_cell(BronzeCore* s, BronzeCoreConfig cfg, unsigned v) {
   if (s->n == 32)
     return 0;
-  v = letter(k);
   s->c[s->n++] = (BronzeCoreU8)v;
   if (s->pending_key && vid(v) && !glide(s, cfg))
     s->pending_key = 0;
   return BRONZECORE_ACTION_APPEND; /* No previous letter changed. */
+}
+static int append(BronzeCore* s, BronzeCoreConfig cfg, unsigned k) {
+  return append_cell(s, cfg, letter(k));
+}
+static unsigned direct_cell(unsigned to, unsigned key) {
+  if (to == BRONZECORE_DIRECT_UPPER_O_HORN)
+    return BRONZECORE_O_HORN | 128u;
+  if (to == BRONZECORE_DIRECT_UPPER_U_HORN)
+    return BRONZECORE_U_HORN | 128u;
+  return to | (key - 'A' < 26 ? 128u : 0u);
+}
+static unsigned direct_target(const BronzeCoreRule* rules, size_t lo,
+                              size_t end) {
+  size_t j;
+  for (j = lo; j < end; ++j)
+    if (((rules[j] >> 8) & 15) == 15)
+      return rules[j] >> 12;
+  return 0;
 }
 static int transform(BronzeCore* s,
                      BronzeCoreConfig cfg,
                      unsigned c,
                      const BronzeCoreRule* rules,
                      size_t lo,
-                     size_t end) {
+                     size_t end,
+                     const BronzeCoreKeymap* map,
+                     const BronzeCoreKeyIndex* idx) {
   size_t j;
   int free_mark = BRONZECORE_GET(cfg, BRONZECORE_MARK_SHIFT, 1);
   unsigned undo = BRONZECORE_GET(cfg, BRONZECORE_UNDO_SHIFT, 3);
   int repeat =
       undo == BRONZECORE_SAME_ACTION ||
       (undo == BRONZECORE_SAME_KEY && s->raw_n && s->raw[s->raw_n - 1] == c);
+  int sole = end - lo == 1;
+  int empty = !s->n && !s->raw_n && !s->pending_key;
+  int first_direct = s->n == 1 && s->raw_n == 1 &&
+                     (s->seed_tone & DIRECT_HISTORY);
+  unsigned direct = sole || empty || (repeat && first_direct)
+                        ? direct_target(rules, lo, end)
+                        : 0;
+  if (direct) {
+    unsigned cell = direct_cell(direct, c);
+    if (s->n && s->raw_n && repeat && (s->seed_tone & DIRECT_HISTORY) &&
+        (sole || first_direct)) {
+      unsigned last = s->raw[s->raw_n - 1];
+      unsigned key = last - 'A' < 26 ? last + 32 : last;
+      unsigned prior = 0;
+      size_t start = 0, stop = 0;
+      const BronzeCoreRule* prior_rules = rules;
+      if (last == c) {
+        start = lo;
+        stop = end;
+        prior = direct;
+      } else if (last < 128 && idx) {
+        start = idx->start[key];
+        stop = idx->start[key + 1];
+        prior_rules = idx->rules;
+      } else if (last < 128 && map) {
+        size_t hi = map->count;
+        prior_rules = map->rules;
+        while (start < hi) {
+          size_t mid = start + (hi - start) / 2;
+          if ((prior_rules[mid] & 255) < key)
+            start = mid + 1;
+          else
+            hi = mid;
+        }
+        stop = start;
+        while (stop < map->count && (prior_rules[stop] & 255) == key)
+          ++stop;
+      }
+      if (!prior)
+        prior = direct_target(prior_rules, start, stop);
+      if (prior && (stop - start == 1 || s->raw_n == 1) &&
+          (direct_cell(prior, last) & 127u) == (cell & 127u) &&
+          s->c[s->n - 1] == direct_cell(prior, last)) {
+        s->c[s->n - 1] = (BronzeCoreU8)letter(c);
+        return BRONZECORE_ACTION_LITERAL_UNDO;
+      }
+    }
+    if (sole || empty) {
+      if (!append_cell(s, cfg, cell))
+        return 0;
+      s->seed_tone |= DIRECT_HISTORY;
+      return BRONZECORE_ACTION_REWRITE;
+    }
+  }
   for (j = lo; j < end; ++j) {
     unsigned from = (rules[j] >> 8) & 15, to = rules[j] >> 12;
     int pair, i;
@@ -493,12 +572,13 @@ static int forward(BronzeCore* s,
       if (k - 'a' >= 26 || !append(s, cfg, c))
         return 0;
     } else {
-      action = transform(s, cfg, c, rules, lo, end);
+      action = transform(s, cfg, c, rules, lo, end, map, idx);
       if (!action)
         return 0;
     }
     /* Skip normalization when every key was literal. */
-    if (s->n >= 3 && (s->n != s->raw_n + 1 || s->seed_n) &&
+    if (s->n >= 3 && (s->n != s->raw_n + 1 || s->seed_n ||
+                       (s->seed_tone & DIRECT_HISTORY)) &&
         !BRONZECORE_GET(cfg, BRONZECORE_NORM_SHIFT, 1) && normalize(s) &&
         action == BRONZECORE_ACTION_APPEND)
       action = BRONZECORE_ACTION_REWRITE;
@@ -517,9 +597,9 @@ static int immediate(const BronzeCore* s, BronzeCoreConfig cfg) {
          !s->literal_undo && !s->pending_key && !valid_for_restore(s, cfg);
 }
 static int raw_display(const BronzeCore* s, BronzeCoreConfig cfg) {
-  /* A transform consumes a key without appending a letter. With equal
-     lengths and no seed, raw and visible text are already identical. */
-  return (s->raw_view && !s->seed_n) || (s->raw_n != s->n && immediate(s, cfg));
+  /* Most transforms shorten the raw key sequence. Direct insertion is
+     length-preserving but may still need spelling restoration. */
+  return (s->raw_view && !s->seed_n) || (raw_differs(s) && immediate(s, cfg));
 }
 static void save_seed(BronzeCore* s) {
   bronze_memcpy(s->seed, s->c, s->n);
@@ -569,7 +649,7 @@ static NO_INLINE int backspace(BronzeCore* s,
     }
     return 1;
   }
-  if (!s->seed_n && s->raw_n == s->n) {
+  if (!s->seed_n && !raw_differs(s)) {
     --s->n;
     --s->raw_n;
     s->pending_pos = 0;
@@ -580,7 +660,8 @@ static NO_INLINE int backspace(BronzeCore* s,
      Even a different keymap that rejects a replay leaves the caller intact. */
   tmp = *s;
   tmp.n = tmp.seed_n;
-  tmp.tone = tmp.seed_tone;
+  tmp.tone = tmp.seed_tone & 7u;
+  tmp.seed_tone = tmp.tone;
   bronze_memcpy(tmp.c, tmp.seed, tmp.n);
   tmp.raw_n = tmp.literal_undo = tmp.pending_key = tmp.pending_pos = 0;
   for (i = 0; i < n; ++i)
@@ -654,7 +735,7 @@ size_t bronzecore_render_text(const BronzeCore* s,
                              : render(s, cfg, out, nfd);
 }
 static int commit_raw(const BronzeCore* s, BronzeCoreConfig cfg) {
-  if (!s->seed_n && s->raw_n == s->n)
+  if (!s->seed_n && !raw_differs(s))
     return 1;
   if (s->raw_view)
     return raw_display(s, cfg);
@@ -1443,7 +1524,7 @@ static BronzeCoreText lexical_commit(const BronzeCore* s,
     }
     if (mode == BRONZECORE_MACRO_AUTO &&
         (lexicon->accepted_count || lexicon->dictionary) && !s->seed_n &&
-        !s->pending_key && !s->literal_undo && s->raw_n != s->n &&
+        !s->pending_key && !s->literal_undo && raw_differs(s) &&
         BRONZECORE_GET(cfg, BRONZECORE_RESTORE_SHIFT, 3) &&
         BRONZECORE_GET(cfg, BRONZECORE_SPELL_SHIFT, 3)) {
       if (!has_nfc)
@@ -1539,7 +1620,7 @@ static BronzeCoreEdit edit(BronzeCore* s,
   if (action == BRONZECORE_ACTION_APPEND && !ot && !pending && !raw &&
       (BRONZECORE_GET(cfg, BRONZECORE_RESTORE_SHIFT, 3) !=
            BRONZECORE_IMMEDIATE ||
-       s->raw_n == s->n || s->seed_n)) {
+       !raw_differs(s) || s->seed_n)) {
     out[0] = (char)(key & 127);
     out[1] = 0;
     return make_edit(0, 1, 0);
@@ -2108,7 +2189,7 @@ int bronzecore_key_log(BronzeCore* s,
     unsigned i;
     p[n++] = prev.raw[prev.raw_n];
     p[n++] = (BronzeCoreU8)(prev.n | (prev.literal_undo << 7));
-    p[n++] = prev.tone;
+    p[n++] = (BronzeCoreU8)(prev.tone | (prev.seed_tone & DIRECT_HISTORY));
     p[n++] = prev.pending_key;
     p[n++] = prev.pending_pos;
     for (i = 0; i < s->n; ++i) {
@@ -2147,7 +2228,8 @@ int bronzecore_rollback_log(BronzeCore* s, BronzeCoreUndoLog* log) {
     s->raw[--s->raw_n] = p[0];
     s->n = p[1] & 127;
     s->literal_undo = p[1] >> 7;
-    s->tone = p[2];
+    s->tone = p[2] & 7u;
+    s->seed_tone = (BronzeCoreU8)((s->seed_tone & 7u) | (p[2] & DIRECT_HISTORY));
     s->pending_key = p[3];
     s->pending_pos = p[4];
     for (i = 5; i < n; i += 2)

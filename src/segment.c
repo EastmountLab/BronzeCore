@@ -72,7 +72,7 @@ static BronzeCoreSegmentResult segment(const BronzeCoreKeymap* map,
       return result;
     for (i = 0; i < map->count; ++i) {
       unsigned key = map->rules[i] & 255u;
-      if (key < previous || key > 127)
+      if (key < previous || key > 127 || (map->rules[i] >> 8) == 15)
         return result;
       previous = key;
     }

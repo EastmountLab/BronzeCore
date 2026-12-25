@@ -38,6 +38,75 @@ static void expect(const BronzeCoreKeymap* map,
   }
 }
 
+static void direct_rules(void) {
+  static const BronzeCoreRule rules[] = {
+      BRONZECORE_DIRECT('[', BRONZECORE_O_HORN),
+      BRONZECORE_DIRECT(']', BRONZECORE_U_HORN),
+      BRONZECORE_R('w', BRONZECORE_U, BRONZECORE_U_HORN),
+      BRONZECORE_DIRECT('w', BRONZECORE_U_HORN),
+      BRONZECORE_DIRECT('{', BRONZECORE_DIRECT_UPPER_O_HORN),
+      BRONZECORE_DIRECT('}', BRONZECORE_DIRECT_UPPER_U_HORN)};
+  static const BronzeCoreKeymap map = ARRAY_MAP(rules);
+  BronzeCore s = {0};
+  BronzeCore previous;
+  BronzeCoreU8 undo[64];
+  BronzeCoreUndoLog log;
+  BronzeCoreSegmentState segment = {0};
+  BronzeCoreConfig same_action =
+      BRONZECORE_CFG(BRONZECORE_SAME_ACTION, BRONZECORE_UNDO_SHIFT);
+  BronzeCoreRule decoded[sizeof rules / sizeof rules[0]];
+  BronzeCoreU8 profile[64];
+  BronzeCoreProfileResult serialized;
+  char text[BRONZECORE_OUTPUT_CAPACITY];
+  expect(&map, "[", "ơ", 0);
+  expect(&map, "m[", "mơ", 0);
+  expect(&map, "m[[", "m[", 0);
+  expect(&map, "]]", "]", 0);
+  expect(&map, "{", "Ơ", 0);
+  expect(&map, "}", "Ư", 0);
+  expect(&map, "W", "Ư", 0);
+  expect(&map, "w", "ư", 0);
+  expect(&map, "ww", "w", 0);
+  expect(&map, "uw", "ư", 0);
+  expect(&map, "uww", "uw", 0);
+  expect(&map, "tw", "tw", 0);
+  expect(&map, "w.", "ư", 1);
+  CHECK(bronzecore_key(&s, &map, 0, '['));
+  CHECK(bronzecore_key(&s, &map, 0, '['));
+  CHECK(bronzecore_key(&s, &map, 0, 8));
+  bc_tool_commit(&s, 0, text, 0);
+  CHECK(!strcmp(text, "ơ"));
+  CHECK(bronzecore_raw(&s, text) == 1 && !strcmp(text, "["));
+  CHECK(bronzecore_segment_keys(&map, 0, "m[", 2, NULL, text,
+                               sizeof text).status == BRONZECORE_SEGMENT_OK);
+  CHECK(!strcmp(text, "mơ"));
+  CHECK(bronzecore_segment_key(&segment, &map, 0, '[') ==
+        BRONZECORE_SEGMENT_BUFFERED);
+  CHECK(bronzecore_segment_key(&segment, &map, 0, '[') ==
+        BRONZECORE_SEGMENT_BUFFERED);
+  CHECK(bronzecore_segment_flush(&segment, &map, 0, NULL, text,
+                                sizeof text).status == BRONZECORE_SEGMENT_OK);
+  CHECK(!strcmp(text, "["));
+  memset(&s, 0, sizeof s);
+  previous = s;
+  log.bytes = undo;
+  log.capacity = sizeof undo;
+  log.used = 0;
+  CHECK(bronzecore_key_log(&s, &map, 0, '[', &log));
+  CHECK(bronzecore_rollback_log(&s, &log));
+  CHECK(!memcmp(&s, &previous, sizeof s));
+  CHECK(bronzecore_key(&s, &map, same_action, 'w'));
+  CHECK(bronzecore_key(&s, &map, same_action, ']'));
+  bc_tool_commit(&s, same_action, text, 0);
+  CHECK(!strcmp(text, "]"));
+  serialized = bronzecore_profile_serialize(0, &map, profile, sizeof profile);
+  CHECK(serialized.status == BRONZECORE_PROFILE_OK);
+  CHECK(bronzecore_profile_deserialize(profile, serialized.bytes, NULL,
+                                       decoded, map.count).status ==
+        BRONZECORE_PROFILE_OK);
+  CHECK(!memcmp(rules, decoded, sizeof rules));
+}
+
 int main(void) {
   BronzeCoreKeymap defaults[3];
   BronzeCoreRule merged[64] = {0}, conflicts[8] = {0};
@@ -57,6 +126,7 @@ int main(void) {
   static const BronzeCoreRule malformed = BRONZECORE_T('!', 6);
   static const BronzeCoreKeymap bad_rule = {&malformed, 1};
 
+  direct_rules();
   expect(&BRONZECORE_TELEX, "duongdwf", "đường", 0);
   expect(&BRONZECORE_TELEX, "chaof.", "chào", 1);
   expect(&BRONZECORE_TELEX, "aasz", "â", 0);

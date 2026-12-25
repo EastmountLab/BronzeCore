@@ -80,8 +80,8 @@ BronzeCoreMergeResult bronzecore_merge_rules(const BronzeCoreKeymap* maps,
       unsigned key = map->rules[i] & 255u;
       unsigned from = (map->rules[i] >> 8) & 15u;
       unsigned to = map->rules[i] >> 12;
-      if (key < previous || key > 127 || from == 15 ||
-          (from ? (!to || to > 13) : to > 5))
+      if (key < previous || key > 127 ||
+          (from ? (!to || (from != 15 && to > 13)) : to > 5))
         return invalid;
       previous = key;
     }
