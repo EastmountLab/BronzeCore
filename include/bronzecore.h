@@ -618,7 +618,9 @@ int bronzecore_key(BronzeCore* s,
                    unsigned key);
 
 /**
- * Test whether the current composition is structurally valid.
+ * Test whether the current composition is a complete syllable or a lone
+ * Vietnamese vowel or barred d. An unfinished prefix may render while typing
+ * without passing this check at commit.
  *
  * @param s Composition state.
  * @param config Packed configuration.

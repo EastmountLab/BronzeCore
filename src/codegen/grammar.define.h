@@ -13,6 +13,9 @@ RULE_CONST(U, 10);
 RULE_CONST(UH, 11);
 RULE_CONST(Y, 12);
 RULE_CONST(DD, 13);
+RULE_CONST(GRAMMAR_COMPLETE, 0);
+RULE_CONST(GRAMMAR_SHAPE_PROBE, 1);
+RULE_CONST(GRAMMAR_LIVE_PREFIX, 2);
 
 /* Pack short onset and coda spellings into integers. */
 RULE_FUNCTION(BronzeCoreU32, two, (unsigned a, unsigned b));
@@ -161,7 +164,9 @@ RULE_RETURN((a == AC || a == EC || a == Y) ||
              (o == 'h' || o == two('k', 'h') || o == two('t', 'h'))));
 RULE_END();
 
-/* Complete syllable and in-progress composition validation. */
+/* Complete syllable and in-progress composition validation.
+   probe 1 allows exploratory shapes; probe 2 accepts live prefixes
+   that can still complete without replacing a letter. */
 RULE_FUNCTION(int,
               grammar,
               (BronzeCoreU32 o,
@@ -184,7 +189,7 @@ RULE_IF((a != U) || (b == 0));
 RULE_RETURN(0);
 RULE_END();
 RULE_IF((b == UH) && (c == 0) && (t == 0));
-RULE_RETURN(probe);
+RULE_RETURN(probe == GRAMMAR_SHAPE_PROBE);
 RULE_END();
 RULE_IF((b == OC) && (c == 0));
 RULE_RETURN((t == 'c') || (probe && (t == 0)));

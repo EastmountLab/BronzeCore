@@ -249,16 +249,26 @@ static int valid(const BronzeCore* s,
                  BronzeCoreConfig cfg,
                  int strict,
                  unsigned tone) {
-  return valid_span(s, strict, tone, s->n, 1,
+  return valid_span(s, strict, tone, s->n, GRAMMAR_SHAPE_PROBE,
                     BRONZECORE_GET(cfg, BRONZECORE_FOREIGN_ONSET_SHIFT, 1));
 }
-int bronzecore_valid(const BronzeCore* s, BronzeCoreConfig cfg) {
+static int valid_word(const BronzeCore* s, BronzeCoreConfig cfg, int probe) {
   unsigned n = s->n;
+  /* A lone Vietnamese vowel (marked or not) or barred d is valid text
+     even when it cannot be a complete syllable under the grammar. */
+  if (n == 1 && !s->pending_key) {
+    unsigned c = s->c[0] & 127u;
+    if (vid(c) || c == BRONZECORE_D_STROKE)
+      return 1;
+  }
   while (n && !syllable_letter(s->c[n - 1]))
     --n;
   return valid_span(
       s, BRONZECORE_GET(cfg, BRONZECORE_SPELL_SHIFT, 3) == BRONZECORE_STRICT,
-      s->tone, n, 0, BRONZECORE_GET(cfg, BRONZECORE_FOREIGN_ONSET_SHIFT, 1));
+      s->tone, n, probe, BRONZECORE_GET(cfg, BRONZECORE_FOREIGN_ONSET_SHIFT, 1));
+}
+int bronzecore_valid(const BronzeCore* s, BronzeCoreConfig cfg) {
+  return valid_word(s, cfg, GRAMMAR_COMPLETE);
 }
 
 int bronzecore_index(BronzeCoreKeyIndex* index, const BronzeCoreKeymap* map) {
@@ -283,15 +293,6 @@ int bronzecore_index(BronzeCoreKeyIndex* index, const BronzeCoreKeymap* map) {
 static int restores_spelling(BronzeCoreConfig cfg) {
   return BRONZECORE_GET(cfg, BRONZECORE_RESTORE_SHIFT, 3) &&
          BRONZECORE_GET(cfg, BRONZECORE_SPELL_SHIFT, 3);
-}
-
-static int lone_barred_d(const BronzeCore* s) {
-  return s->n == 1 && (s->c[0] & 127) == BRONZECORE_D_STROKE &&
-         !s->pending_key;
-}
-
-static int valid_for_restore(const BronzeCore* s, BronzeCoreConfig cfg) {
-  return lone_barred_d(s) || bronzecore_valid(s, cfg);
 }
 
 /* Seed tones use three bits; keep a flag for length-preserving edits
@@ -594,7 +595,8 @@ static int immediate(const BronzeCore* s, BronzeCoreConfig cfg) {
   return BRONZECORE_GET(cfg, BRONZECORE_RESTORE_SHIFT, 3) ==
              BRONZECORE_IMMEDIATE &&
          BRONZECORE_GET(cfg, BRONZECORE_SPELL_SHIFT, 3) && !s->seed_n &&
-         !s->literal_undo && !s->pending_key && !valid_for_restore(s, cfg);
+         !s->literal_undo && !s->pending_key &&
+         !valid_word(s, cfg, GRAMMAR_LIVE_PREFIX);
 }
 static int raw_display(const BronzeCore* s, BronzeCoreConfig cfg) {
   /* Most transforms shorten the raw key sequence. Direct insertion is
@@ -740,7 +742,7 @@ static int commit_raw(const BronzeCore* s, BronzeCoreConfig cfg) {
   if (s->raw_view)
     return raw_display(s, cfg);
   return !s->literal_undo && !s->seed_n &&
-         restores_spelling(cfg) && !valid_for_restore(s, cfg);
+         restores_spelling(cfg) && !bronzecore_valid(s, cfg);
 }
 static size_t commit_text(const BronzeCore* s,
                           BronzeCoreConfig cfg,

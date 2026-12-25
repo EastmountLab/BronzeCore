@@ -103,8 +103,11 @@ static void one(const Case* t, const BronzeCoreKeymap* km) {
             bc_tool_render(&z, c, want, 1);
           } else
             strcpy(want, target);
-          show = restore == BRONZECORE_IMMEDIATE && restore_keys ? restore_keys
-                                                                 : want;
+          /* khoă and quă may still take a coda; quư cannot. */
+          show = restore == BRONZECORE_IMMEDIATE && restore_keys &&
+                         !strcmp(t->in, "quuws")
+                     ? restore_keys
+                     : want;
           final = restore != BRONZECORE_RESTORE_OFF && restore_keys
                       ? restore_keys
                       : want;
